@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#263d37"><title>Point Grey — UBC Campus Explorer</title><link rel="stylesheet" href="./style.css"></head><body>
+<canvas id="world" aria-label="Interactive three-dimensional model of Main Mall"></canvas>
+<div id="shade"></div>
+<header><span class="mark" aria-hidden="true">⌁</span><div class="brand">Point Grey<span>Campus explorer</span></div><button id="help" aria-label="View controls" title="Controls">?</button></header>
+<div id="compass" aria-label="Camera direction">N</div>
+<section id="intro"><p class="eyebrow"><i></i> UBC Vancouver</p><h1>Main Mall<span>.</span></h1><p class="deck">A campus walk between Koerner Library<br>and the Irving K. Barber Learning Centre.</p><button id="play" disabled>Loading campus…</button></section>
+<section id="location" hidden><span class="eyebrow">UBC Vancouver</span><h2>Main Mall</h2></section>
+<button id="mini" aria-label="Open campus map" disabled><canvas id="miniMap"></canvas><span>Campus map <b>↗</b></span></button>
+<div id="touchPad" hidden><button data-move="w" aria-label="Walk forward">▲</button><button data-move="a" aria-label="Walk left">◀</button><button data-move="s" aria-label="Walk backward">▼</button><button data-move="d" aria-label="Walk right">▶</button></div>
+<dialog id="mapDialog"><div class="dialogHead"><div><p class="eyebrow">UBC Vancouver</p><h2>Campus map</h2></div><button class="close" aria-label="Close campus map">×</button></div><canvas id="fullMap" aria-label="Map showing library footprints and your position"></canvas><div class="mapKey"><i></i>Your position <span>North up ↑</span></div></dialog>
+<dialog id="helpDialog"><div class="dialogHead"><h2>Controls</h2><button class="close" aria-label="Close controls">×</button></div><dl><dt>Walk</dt><dd>W A S D or arrow keys</dd><dt>Run</dt><dd>Hold Shift while walking</dd><dt>Look around</dt><dd>Drag across the scene</dd><dt>Campus map</dt><dd>M</dd><dt>On touchscreens</dt><dd>Use the arrows to walk and drag to look</dd></dl><button id="overview" hidden>Return to overview</button><p class="credit">Campus geometry from UBC Campus &amp; Community Planning. Independent campus study.</p></dialog>
+<script type="module" src="./game.js"></script></body></html>
