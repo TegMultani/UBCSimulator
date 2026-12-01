@@ -3,6 +3,7 @@ import { addLandscape } from './landscape.js';
 import { addLandmarks } from './landmarks.js';
 import { makeWalker } from './walker.js';
 import { drawMap } from './map.js';
+import { setupNavigation } from './navigation-ui.js';
 
 const $=id=>document.getElementById(id);
 const keyState=new Set();
@@ -42,6 +43,7 @@ async function init(){
   const terrain=addLandscape(T,scene,campus);addLandmarks(T,scene,campus);
   const walker=makeWalker(T);scene.add(walker.root);
   const initial=new T.Vector3(-68,.07,42),pos=walker.root.position;
+  let navigation;
   let walking=false,yaw=1.02,pitch=.19,phase=0,lastTime=0,lastMap=-1,drag=null;
   const cameraGoal=new T.Vector3(),focus=new T.Vector3(),overviewPos=new T.Vector3();
   const isBlocked=(x,z)=>terrain?.isBlocked?.(x,z)??false;
@@ -63,20 +65,25 @@ async function init(){
     overviewPos.set(-109,portrait?69:52,portrait?97:81);
     camera.position.copy(overviewPos);camera.lookAt(portrait?4:2,10,-12);
   }
-  start=()=>{controlsMode(true);cameraForWalk();camera.position.copy(cameraGoal);camera.lookAt(focus);redraw();play.blur()};
-  reset=()=>{controlsMode(false);scenic();redraw()};
-  redraw=()=>{drawMap($('miniMap'),campus,pos,yaw,false);if(mapDialog.open)drawMap($('fullMap'),campus,pos,yaw,true)};
+  start=()=>{if(!walking){controlsMode(true);cameraForWalk();camera.position.copy(cameraGoal);camera.lookAt(focus);}redraw();play.blur()};
+  reset=()=>{controlsMode(false);navigation?.clear();scenic();redraw()};
+  redraw=()=>{
+    const state=navigation?.state();
+    drawMap($('miniMap'),campus,pos,yaw,false,state);
+    if(mapDialog.open){const project=drawMap($('fullMap'),campus,pos,yaw,true,state);navigation?.positionMarkers(project);}
+  };
   onResize=()=>{renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(!walking)scenic();redraw()};
   world.onpointerdown=e=>{if(!walking)return;drag={id:e.pointerId,x:e.clientX,y:e.clientY};world.setPointerCapture(e.pointerId)};
   world.onpointermove=e=>{if(!drag||e.pointerId!==drag.id)return;yaw+=(e.clientX-drag.x)*.006;pitch=T.MathUtils.clamp(pitch+(e.clientY-drag.y)*.004,-.09,.9);drag.x=e.clientX;drag.y=e.clientY};
   world.onlostpointercapture=()=>{drag=null};
   play.textContent='Start walking';play.disabled=false;$('mini').disabled=false;
   reset();onResize();
+  navigation=setupNavigation(campus,()=>pos,start,redraw);
   const down=(a,b)=>Number(keyState.has(a)||keyState.has(b));
   function frame(ms){
     const dt=Math.min((ms-lastTime)/1000,.055);lastTime=ms;
     if(walking){
-      let side=down('d','arrowright')-down('a','arrowleft'),forward=down('w','arrowup')-down('s','arrowdown');
+      let side=mapDialog.open||help.open?0:down('d','arrowright')-down('a','arrowleft'),forward=mapDialog.open||help.open?0:down('w','arrowup')-down('s','arrowdown');
       const length=Math.hypot(side,forward),speed=keyState.has('shift')?6.7:3.5;
       if(length){side/=length;forward/=length;
         const dx=(side*Math.cos(yaw)+forward*Math.sin(yaw))*speed*dt,dz=(side*Math.sin(yaw)-forward*Math.cos(yaw))*speed*dt;
@@ -85,7 +92,7 @@ async function init(){
         walker.root.rotation.y+=delta*Math.min(1,dt*14);phase+=dt*speed*2.9;
       }
       walker.pose(phase,length?1:0);cameraForWalk();camera.position.lerp(cameraGoal,1-Math.exp(-dt*15));camera.lookAt(focus);
-      if(ms-lastMap>220||lastMap===-1){redraw();lastMap=ms;$('compass').textContent=['N','NE','E','SE','S','SW','W','NW'][(Math.round(yaw/(Math.PI/4))%8+8)%8]}
+      if(ms-lastMap>220||lastMap===-1){navigation?.update();redraw();lastMap=ms;$('compass').textContent=['N','NE','E','SE','S','SW','W','NW'][(Math.round(yaw/(Math.PI/4))%8+8)%8]}
     }
     renderer.render(scene,camera);requestAnimationFrame(frame);
   }
