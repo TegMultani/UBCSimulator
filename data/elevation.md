@@ -1,0 +1,11 @@
+# Campus elevation
+
+The ground mesh uses Natural Resources Canada's **BC Lower Mainland 2016 HRDEM**, a 1 m bare-earth elevation model. The runtime data is a locally bundled extraction of the NRCan GeoTIFF, reprojected to the same east/south metre grid as the UBC building and landscape data. Sample heights are stored in signed centimetres relative to 85 m for compactness. The resolution and storage precision describe the grid and encoding. Survey uncertainty depends on the source and the surface being modeled. [HRDEM catalogue](https://open.canada.ca/data/en/dataset/957782bf-847c-4644-a757-e383c0057995) · [NRCan source raster](https://canelevation-dem.s3.ca-central-1.amazonaws.com/hrdem-lidar/BC-Lower_Mainland_2016-1m-dtm.tif)
+
+The modeled elevations in the Library Garden are about 89.5 m on the Main Mall overlook, 84.7 m on Sedgewick Plaza below it, 80.7 m by the lower reflecting pool and 86.5 m on the Learners' Walk approach to Irving K. Barber. Ground elevations are sampled from the raster at those features. The upper edge and mid-level paving, stairs C and D, and the stone stair through the bowl were reconstructed from the Library Garden drawings. The public plans and built photos establish where the edges, seats and steps go. Individual stair risers, wall details and the placement of small features are estimates. The LiDAR predates project completion, and this model has no modern as-built survey or on-site measurements. [UBC Library Garden permit and drawings](https://planning.ubc.ca/library-gardens) · [PFS Studio completed-project photos](https://pfsstudio.com/portfolio/library-garden-and-indian-residential-school-history-and-dialogue-centre-ubc/)
+
+The Dialogue Centre's exterior is modeled against its mapped position, exterior references, and the section's 84.5 m main-floor and 88–89 m roof levels. [UBC development permit and sections](https://planning.ubc.ca/indian-residential-schools-history-and-dialogue-centre)
+
+## Rebuild
+
+With NumPy, Rasterio and PyProj installed, run `python data/elevation.py` from the project folder. It reads the required window from the remote HRDEM raster. Pass the path to a local copy of the source GeoTIFF as an optional argument. Both commands regenerate `dist/elevation.json` and `dist/elevation.bin`.

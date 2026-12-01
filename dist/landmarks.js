@@ -311,11 +311,35 @@ function ladner(T,S,b,w,d) {
   box(0,.18,z,w+1.05,.36,d+1.05,'#aaa493');
 }
 
-export function addLandmarks(THREE, scene, campus) {
-  for(const [code,dir,build] of [['KLIB',1,koerner],['IBLC',-1,barber],['CLCK',-1,ladner]]) {
+function dialogueCentre(T,S,_building,w,d){
+  const {box,surface,profile}=S;
+  const concrete='#94968b', cedar='#353c35', copper='#976e53';
+  const main=3.9, roof=7.6;
+  box(0,main*.5,-d*.5,w-.15,main,d,concrete);
+  box(w*.007,(roof+main)/2,-d*.5,w-.18,roof-main,d,cedar);
+  const windows=glazing(T,1,15,true);
+  surface(-w*.50-.015,main+1.63,-d*.5,d-.3,3.20,windows,-Math.PI/2);
+  surface(-w*.50-.016,1.87,-d*.73,d*.49,3.16,windows,-Math.PI/2);
+  surface(0,main+1.63,-.015,w-.32,3.20,glazing(T,1,7,true));
+  box(0,main-.08,-d*.5,w+.07,.27,d+.10,cedar);
+  for(let i=1;i<13;i++){
+    const z=-d+i*d/13;
+    box(-w*.50-.034,main+1.62,z,.14,3.35,.11,'#5e5040');
+  }
+  profile([[-w*.53,roof],[w*.55,roof+.36],[w*.55,roof+.56],[-w*.53,roof+.20]],-d-.49,d+1.01,copper);
+  box(0,roof-.09,-d*.5,w+1.10,.17,d+.90,'#725c4b');
+}
+
+export function addLandmarks(THREE, scene, campus, heightAt) {
+  const references={
+    // Main entrance apron, central west façade, and clock tower plinth.
+    KLIB:[-93.68,69.27],IBLC:[35.3,-.2],CLCK:[0,0]
+  };
+  for(const [code,dir,build] of [['KLIB',1,koerner],['IBLC',-1,barber],['CLCK',-1,ladner],['IRSC',-1,dialogueCentre]]) {
     const building=campus.buildings.find(entry=>entry.code===code);
     if(!building) continue;
     const {group,w,d,verts}=frame(THREE,scene,building,dir);
+    group.position.y=code==='IRSC'?80.6-85:heightAt(...references[code]);
     const studio=makeStudio(THREE,group);
     build(THREE,studio,building,w,d,verts);
     studio.finish();

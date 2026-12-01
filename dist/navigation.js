@@ -3,11 +3,13 @@ const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const empty=()=>({status:'idle',destinationId:null,points:[],remainingMetres:0});
 const point=p=>Array.isArray(p)?p:[p.x,p.z];
 
-export function createNavigator(data,segmentAllowed){
+export function createNavigator(data,segmentAllowed,{edgeAllowed=()=>true,attachmentRadius=()=>12}={}){
   let state=empty(),selected=null,last=null,component=null;
   let costs=[],next=[];
   const adjacency=data.nodes.map(()=>[]);
-  for(const e of data.edges){
+  const walkableEdges=data.edges.map(e=>edgeAllowed(data.nodes[e.from].point,data.nodes[e.to].point));
+  for(const [index,e] of data.edges.entries()){
+    if(!walkableEdges[index])continue;
     adjacency[e.from].push([e.to,e.length]);adjacency[e.to].push([e.from,e.length]);
   }
   const components=data.nodes.map(()=>null);
@@ -39,10 +41,11 @@ export function createNavigator(data,segmentAllowed){
     const target=selected.approachPoint;
     // Attach only to the nearest visible mapped path. Do not jump across a
     // disconnected network merely because another path leads to the target.
+    const radius=attachmentRadius(p);
     const candidates=data.edges.map((edge,index)=>{
       const q=projectOnSegment(p,data.nodes[edge.from].point,data.nodes[edge.to].point);
       return {edge,index,q,offset:distance(p,q)};
-    }).filter(c=>c.offset<=12).sort((a,b)=>a.offset-b.offset);
+    }).filter(c=>walkableEdges[c.index]&&c.offset<=radius).sort((a,b)=>a.offset-b.offset);
     let best=null,nearest=Infinity;
     const attachments=[];
     for(const c of candidates){

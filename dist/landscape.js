@@ -1,3 +1,6 @@
+import { groundGeometry } from './elevation.js';
+import { addLibraryGardenDetails, createWalkingTerrain } from './library-garden.js';
+
 // Survey coordinates are metres, with north toward -Z. All surfaces, buildings
 // and vegetation share this coordinate frame with the player and minimap.
 function randomSeries(seed) {
@@ -99,7 +102,7 @@ function addSkyline(T, scene) {
   }
 }
 
-export function addLandscape(T, scene, campus) {
+export function addLandscape(T, scene, campus, elevation) {
   const rng = randomSeries(514807);
   const pick = values => values[Math.floor(rng()*values.length)];
   const group = new T.Group(); group.name = 'Main Mall landscape'; scene.add(group);
@@ -115,6 +118,33 @@ export function addLandscape(T, scene, campus) {
   }
 
   const groundTexture=pavedTexture(T,'ground'), pavingTexture=pavedTexture(T,'paving');
+  const garden=createWalkingTerrain(elevation);
+  const {grid:grade,ground,heightAt}=garden;
+  const textureCanvas=document.createElement('canvas');
+  textureCanvas.width=textureCanvas.height=4096;
+  const paint=textureCanvas.getContext('2d');
+  paint.fillStyle='#a8b182';
+  paint.fillRect(0,0,textureCanvas.width,textureCanvas.height);
+  const sx=textureCanvas.width/(grade.cols-1),sz=textureCanvas.height/(grade.rows-1);
+  const paving=paint.createPattern(pavingTexture.image,'repeat');
+  paving.setTransform(new DOMMatrix().scale(sx*3/256,sz*3/256));
+  function paintSurface(polygon,color,paved=false){
+    paint.beginPath();
+    for(const ring of polygon){
+      for(const [i,[x,z]] of ring.entries()){
+        const px=(x-grade.x)*sx,pz=(z-grade.z)*sz;
+        if(i===0)paint.moveTo(px,pz);else paint.lineTo(px,pz);
+      }
+      paint.closePath();
+    }
+    paint.fillStyle=color;
+    paint.fill('evenodd');
+    if(paved){
+      paint.globalCompositeOperation='multiply';
+      paint.fillStyle=paving;paint.fill('evenodd');
+      paint.globalCompositeOperation='source-over';
+    }
+  }
   const surfaceGroups=new Map();
   function face(key, color, polygon, y, grain) {
     const rings = polygon.map(r => {
@@ -135,15 +165,17 @@ export function addLandscape(T, scene, campus) {
       }
     }
   }
-  face('base','#a8b182',[[[-1200,-1200],[1200,-1200],[1200,1200],[-1200,1200]]],-.07,'ground');
+  const base=new T.Mesh(new T.PlaneGeometry(2400,2400),new T.MeshStandardMaterial({color:'#a8b182'}));
+  const outerLevel=grade.heights.reduce((min,y)=>Math.min(min,y),Infinity)-.1;
+  base.rotation.x=-Math.PI/2;base.position.y=outerLevel;group.add(base);
   for (const f of campus.soft) {
     const name=(f.type+' '+(f.name||'')).toLowerCase();
-    const garden=/plant|shrub|garden|bed/.test(name);
+    const plantingBed=/plant|shrub|garden|bed/.test(name);
     const forest=/wood|forest|hedge/.test(name);
-    const color=forest?'#73875b':garden?'#85915d':pick(['#a4b77c','#aabd81','#a1b577']);
+    const color=forest?'#73875b':plantingBed?'#85915d':pick(['#a4b77c','#aabd81','#a1b577']);
     for(const p of f.polygons) {
-      face('soft',color,p,.008,'ground');
-      if(garden) {
+      paintSurface(p,color);
+      if(plantingBed) {
         const ring=p[0], xs=ring.map(v=>v[0]), zs=ring.map(v=>v[1]);
         const x0=Math.min(...xs), z0=Math.min(...zs);
         const width=Math.max(...xs)-x0, depth=Math.max(...zs)-z0;
@@ -151,8 +183,9 @@ export function addLandscape(T, scene, campus) {
         for(let i=0;i<attempts;i++) {
           const x=x0+rng()*width,z=z0+rng()*depth;
           if(!contains(ring,x,z)||p.slice(1).some(h=>contains(h,x,z))) continue;
+          if(garden.onStair(x,z)||garden.isBarrier(x,z))continue;
           const size=.38+rng()*.76;
-          instance(coarseCrown,x,size*.30,z,size,size*.60,size*.88,
+          instance(coarseCrown,x,heightAt(x,z)+size*.30,z,size,size*.60,size*.88,
             pick(['#738458','#88925e','#687f59','#82955e']),rng()*6);
         }
       }
@@ -163,34 +196,38 @@ export function addLandscape(T, scene, campus) {
     const road=/road|parking|asphalt|vehic/.test(name);
     const gravel=/gravel|aggregate|sand/.test(name);
     const color=road?'#929492':gravel?'#d4c6ad':pick(['#d4c6af','#dfd2bd','#d8cbb3']);
-    for(const p of f.polygons) face(road||gravel?'road':'paving',color,p,.038,road||gravel?'ground':'paving');
+    for(const p of f.polygons)paintSurface(p,color,!road&&!gravel);
   }
+  const surfaceMap=new T.CanvasTexture(textureCanvas);
+  surfaceMap.colorSpace=T.SRGBColorSpace;surfaceMap.anisotropy=8;
+  const surface=new T.Mesh(groundGeometry(T,grade),new T.MeshStandardMaterial({map:surfaceMap,roughness:.93}));
+  surface.receiveShadow=true;group.add(surface);
   const basins=[];
   for(const f of campus.water) for(const p of f.polygons) {
     const fountain=f.name==='Frank E. Buck Fountain';
-    face('water','#83aaa7',p,fountain?.32:.07,'none');
+    const ring=p[0],xs=ring.map(v=>v[0]),zs=ring.map(v=>v[1]);
+    const cx=(Math.max(...xs)+Math.min(...xs))/2,cz=(Math.max(...zs)+Math.min(...zs))/2;
+    const level=fountain?ground(cx,cz):Math.max(ground(cx,cz),...ring.map(([x,z])=>ground(x,z)));
+    face('water','#83aaa7',p,level+(fountain?.30:.035),'none');
     basins.push(p);
     if(!fountain) continue;
-    const ring=p[0];
     for(let i=1;i<ring.length;i++) {
       const [ax,az]=ring[i-1],[bx,bz]=ring[i];
       const length=Math.hypot(bx-ax,bz-az);
-      instance(cube,(ax+bx)/2,.22,(az+bz)/2,length+.12,.44,.32,
+      instance(cube,(ax+bx)/2,level+.10,(az+bz)/2,length+.12,.68,.32,
         '#bbb8ab',Math.atan2(az-bz,bx-ax));
     }
-    const xs=ring.map(v=>v[0]),zs=ring.map(v=>v[1]);
-    const cx=(Math.max(...xs)+Math.min(...xs))/2,cz=(Math.max(...zs)+Math.min(...zs))/2;
     for(let j=-1;j<=1;j++) {
       const x=cx+j*1.20,z=cz+j*2.21;
-      instance(crown,x,.52,z,.14,.26,.14,'#bed4c9');
+      instance(crown,x,level+.52,z,.14,.26,.14,'#bed4c9');
       for(let k=0;k<8;k++){
         const a=k/8*Math.PI*2;
-        instance(coarseCrown,x+Math.cos(a)*.3,.35,z+Math.sin(a)*.3,.16,.024,.07,'#b6cbc1',-a);
+        instance(coarseCrown,x+Math.cos(a)*.3,level+.35,z+Math.sin(a)*.3,.16,.024,.07,'#b6cbc1',-a);
       }
     }
   }
   const obstacles=[];
-  const landmarkCodes=new Set(['KLIB','IBLC','CLCK']);
+  const landmarkCodes=new Set(['KLIB','IBLC','CLCK','IRSC']);
   for(const building of campus.buildings) {
     // Rose Garden Parkade sits beneath the garden at the edge of the map.
     if(building.code==='PARR') continue;
@@ -203,26 +240,29 @@ export function addLandscape(T, scene, campus) {
       const ring=polygon[0], xs=ring.map(p=>p[0]), zs=ring.map(p=>p[1]);
       obstacles.push({polygon,minX:Math.min(...xs),maxX:Math.max(...xs),minZ:Math.min(...zs),maxZ:Math.max(...zs)});
       if(landmark) continue;
-      face('roof','#899090',polygon,height,'ground');
+      const elevations=ring.map(([x,z])=>ground(x,z)).sort((a,b)=>a-b);
+      const floor=elevations[Math.floor(elevations.length/2)];
+      const roof=floor+height, foundation=elevations[0]-.25;
+      face('roof','#899090',polygon,roof,'ground');
       for (const contour of polygon) for(let i=0;i<contour.length;i++){
         const [ax,az]=contour[i],[bx,bz]=contour[(i+1)%contour.length];
         const length=Math.hypot(bx-ax,bz-az);
         if(length<.10) continue;
         const rot=Math.atan2(az-bz,bx-ax);
         const x=(ax+bx)*.5,z=(az+bz)*.5;
-        instance(cube,x,height*.5,z,length,height,.32,stone,rot);
-        instance(cube,x,height,z,length+.05,.45,.60,'#939995',rot);
+        instance(cube,x,(foundation+roof)/2,z,length,roof-foundation,.32,stone,rot);
+        instance(cube,x,roof,z,length+.05,.45,.60,'#939995',rot);
         if(length<3.8) continue;
         const windows=Math.max(1, Math.floor(length/3.7));
         for(let level=0;level<levels;level++) {
-          const wy=(level+.55)*height/levels;
+          const wy=floor+(level+.55)*height/levels;
           // Continuous ribbons and vertical mullions give distance buildings
           // coherent facades without individual window draw calls.
           instance(cube,x,wy,z,length-.65,height/levels*.44,.39,glass,rot);
         }
         for(let j=1;j<windows;j++){
           const f=j/windows;
-          instance(cube,ax+(bx-ax)*f,height/2,az+(bz-az)*f,.29,height,.43,stone,rot);
+          instance(cube,ax+(bx-ax)*f,floor+height/2,az+(bz-az)*f,.29,height,.43,stone,rot);
         }
       }
     }
@@ -234,7 +274,7 @@ export function addLandscape(T, scene, campus) {
     geo.setAttribute('color',new T.Float32BufferAttribute(b.c,3));
     geo.computeVertexNormals();
     const mesh=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,
-      roughness:.93,map:b.grain==='paving'?pavingTexture:b.grain==='ground'?groundTexture:null}));
+      roughness:.93,map:b.grain==='ground'?groundTexture:null}));
     mesh.receiveShadow=true;
     group.add(mesh);
   }
@@ -242,13 +282,15 @@ export function addLandscape(T, scene, campus) {
   const broadleaf=['#709551','#819c56','#97aa63','#85a466','#76945d','#8eac72','#a4ad67'];
   const evergreens=['#496c56','#52765d','#3b6253','#618265','#49725d'];
   function tree(x,z,h,r,conifer,variation) {
+    const inGrid=x>=grade.x&&x<=grade.x+grade.cols-1&&z>=grade.z&&z<=grade.z+grade.rows-1;
+    const level=inGrid?heightAt(x,z):outerLevel;
     const bark=conifer?'#756b5b':pick(['#877f6a','#8b7e67','#80745f']);
     const trunkWidth=Math.min(.82, Math.max(.13, h*.036));
-    instance(trunk,x,h*.23,z,trunkWidth,h*.46,trunkWidth,bark);
+    instance(trunk,x,level+h*.23-.08,z,trunkWidth,h*.46+.16,trunkWidth,bark);
     if(conifer) {
       for(let layer=0;layer<4;layer++) {
         const radius=r*(1-layer*.205);
-        instance(fir,x,h*(.43+layer*.12),z,radius,h*(.65-layer*.085),radius,
+        instance(fir,x,level+h*(.43+layer*.12),z,radius,h*(.65-layer*.085),radius,
           evergreens[(variation+layer)%evergreens.length],rng()*Math.PI);
       }
     } else {
@@ -257,16 +299,16 @@ export function addLandscape(T, scene, campus) {
       const split=rng()*Math.PI;
       for(let j=0;j<3;j++) {
         const a=split+2.095*j;
-        instance(trunk,x+Math.sin(a)*r*.18,h*.41,z+Math.cos(a)*r*.18,
+        instance(trunk,x+Math.sin(a)*r*.18,level+h*.41,z+Math.cos(a)*r*.18,
           trunkWidth*.46,h*.28,trunkWidth*.46,bark,a,0,.55);
       }
       for(let j=0;j<5;j++) {
         const a=split+j*1.2566+rng()*.2;
         const radius=r*(.55+rng()*.18);
-        instance(foliage,x+Math.sin(a)*r*.39,h*(.60+rng()*.12),z+Math.cos(a)*r*.39,
+        instance(foliage,x+Math.sin(a)*r*.39,level+h*(.60+rng()*.12),z+Math.cos(a)*r*.39,
           radius,h*(.19+rng()*.055),radius,tint,rng()*6,rng()*.12);
       }
-      instance(foliage,x,h*.79,z,r*.67,h*.22,r*.72,tint,rng()*5);
+      instance(foliage,x,level+h*.79,z,r*.67,h*.22,r*.72,tint,rng()*5);
     }
   }
   for (const f of campus.trees) {
@@ -286,6 +328,7 @@ export function addLandscape(T, scene, campus) {
     tree(x,z,9+rng()*16,2+rng()*3.5,rng()<.74,Math.floor(rng()*10));
   }
   function blocked(x,z,padding=.25) {
+    if(garden.isBarrier(x,z))return true;
     if(basins.some(p=>contains(p[0],x,z))) return true;
     for(const p of obstacles){
       if(x<p.minX-padding||x>p.maxX+padding||z<p.minZ-padding||z>p.maxZ+padding) continue;
@@ -296,9 +339,10 @@ export function addLandscape(T, scene, campus) {
 
   // Street furniture follows the north/south walk, avoiding mapped buildings.
   function bench(x,z,angle) {
+    const level=heightAt(x,z);
     function piece(dx,y,dz,sx,sy,sz,col) {
       const c=Math.cos(angle),s=Math.sin(angle);
-      instance(cube,x+dx*c+dz*s,y,z-dx*s+dz*c,sx,sy,sz,col,angle);
+      instance(cube,x+dx*c+dz*s,level+y,z-dx*s+dz*c,sx,sy,sz,col,angle);
     }
     for(const dx of [-.72,.72]) {
       piece(dx,.28,0,.11,.48,.48,'#48534d');
@@ -308,10 +352,11 @@ export function addLandscape(T, scene, campus) {
     for(const y of [.75,.925]) piece(0,y,-.24,1.95,.12,.065,'#b28e62');
   }
   function lamp(x,z,angle) {
-    instance(trunk,x,2.1,z,.13,4.2,.13,'#545e57');
-    instance(trunk,x,.19,z,.24,.38,.24,'#545e57');
-    instance(cube,x,4.17,z,.66,.08,.39,'#4a534e',angle);
-    instance(cube,x,4.10,z,.57,.06,.31,'#f0deae',angle);
+    const level=heightAt(x,z);
+    instance(trunk,x,level+2.1,z,.13,4.2,.13,'#545e57');
+    instance(trunk,x,level+.19,z,.24,.38,.24,'#545e57');
+    instance(cube,x,level+4.17,z,.66,.08,.39,'#4a534e',angle);
+    instance(cube,x,level+4.10,z,.57,.06,.31,'#f0deae',angle);
   }
   const mallRoutes=(campus.routes||[]).filter(r=>/main mall/i.test(r.name || ''));
   for(const route of mallRoutes) {
@@ -333,6 +378,7 @@ export function addLandscape(T, scene, campus) {
       covered+=length;
     }
   }
+  addLibraryGardenDetails(T,group,garden,instance,cube);
   const instMat=new T.MeshStandardMaterial({roughness:.92,flatShading:true});
   const color=new T.Color();
   for(const [geo,items] of batches) {
@@ -343,7 +389,7 @@ export function addLandscape(T, scene, campus) {
     mesh.castShadow=true; mesh.receiveShadow=true;
     mesh.computeBoundingSphere(); group.add(mesh);
   }
-  return {isBlocked:blocked};
+  return {isBlocked:blocked,heightAt,canStep:garden.canStep,crossesOverlook:garden.crossesOverlook};
 }
 
 

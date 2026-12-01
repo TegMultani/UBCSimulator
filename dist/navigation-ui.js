@@ -1,8 +1,9 @@
 import {createNavigator} from './navigation.js';
 import {makeSegmentAllowed} from './navigation-geometry.js';
+import {isOverlookApron} from './library-garden.js';
 const $=id=>document.getElementById(id);
 
-export function setupNavigation(campus,getPosition,beginWalking,redraw){
+export function setupNavigation(campus,getPosition,beginWalking,redraw,crossesOverlook){
   let data=null,navigator=null,announcement='',loading=false;
   const markers=[];
   const setText=(id,value)=>{if($(id).textContent!==value)$(id).textContent=value;};
@@ -33,7 +34,12 @@ export function setupNavigation(campus,getPosition,beginWalking,redraw){
     try{
       const response=await fetch('./navigation.json');
       if(!response.ok)throw Error('Navigation data unavailable');
-      data=await response.json();navigator=createNavigator(data,makeSegmentAllowed(campus,data));
+      data=await response.json();
+      const segmentAllowed=makeSegmentAllowed(campus,data);
+      navigator=createNavigator(data,(a,b)=>!crossesOverlook(a,b)&&segmentAllowed(a,b),{
+        edgeAllowed:(a,b)=>!crossesOverlook(a,b),
+        attachmentRadius:p=>isOverlookApron(p)?17:12
+      });
       $('destinationMarkers').replaceChildren();markers.length=0;
       for(const [i,d] of data.destinations.entries()){
         const letter=['K','I','C'][i];
