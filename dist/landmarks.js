@@ -109,10 +109,10 @@ function makeStudio(T, group) {
     const obj=new T.Mesh(geometry,material(color));
     obj.position.set(x,y,z);obj.castShadow=true;obj.receiveShadow=true;group.add(obj);return obj;
   }
-  function box(x,y,z,w,h,d,color,rotation=0) {
+  function box(x,y,z,w,h,d,color,rotation=0,yaw=0) {
     const mat=material(color);
     if(!batches.has(mat)) batches.set(mat,[]);
-    dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.rotation.set(0,0,rotation);
+    dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.rotation.set(0,yaw,rotation,'YXZ');
     dummy.updateMatrix();batches.get(mat).push(dummy.matrix.clone());
   }
   function surface(x,y,z,w,h,map,angle=0,cutout=false) {
@@ -206,21 +206,212 @@ function koerner(T,S,b,w,d) {
     box((col-8.5)*span/19,base+(row+.4)*(top-base)/3,-d*.91,.91,.91,.16,'#55706c',Math.PI/4);
 }
 
+// A continuous strip of glazing, sampled in metres so the panel scale holds
+// across both the shallow projecting bays and the long reading-room windows.
+function barberGlass(T) {
+  const map=paint(T,1024,512,(ctx,w,h)=>{
+    const sky=ctx.createLinearGradient(0,0,0,h);
+    sky.addColorStop(0,'#789cac');sky.addColorStop(.46,'#587d8a');sky.addColorStop(1,'#314e54');
+    ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);
+    for(let floor=0;floor<4;floor++) {
+      const y=floor*h/4,fh=h/4;
+      for(let pane=0;pane<12;pane++) {
+        const x=pane*w/12,pw=w/12,variation=Math.sin(73*pane+19*floor);
+        ctx.fillStyle=variation>.15?'rgba(210,192,143,.16)':'rgba(15,40,56,.19)';
+        ctx.fillRect(x,y,pw,fh);
+        // Ceiling planes, recessed lights, and desks seen through the glass.
+        ctx.fillStyle='rgba(189,198,184,.19)';
+        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+pw,y);ctx.lineTo(x+pw,y+17);ctx.lineTo(x,y+31);ctx.fill();
+        if(variation>-.4){
+          ctx.fillStyle='rgba(237,217,169,.60)';ctx.fillRect(x+9,y+19,pw*.53,2);
+          ctx.fillStyle='rgba(30,45,46,.52)';ctx.fillRect(x+11,y+fh*.78,pw*.69,4);
+          ctx.fillRect(x+15,y+fh*.78,3,fh*.22);ctx.fillRect(x+pw*.66,y+fh*.78,3,fh*.22);
+        }
+        ctx.fillStyle='#354e5a';ctx.fillRect(x,y,2.6,fh);
+        ctx.fillStyle='#a0b1ad';ctx.fillRect(x+2.6,y,1.2,fh);
+      }
+      ctx.fillStyle='#516670';ctx.fillRect(0,y+fh*.62,w,3);
+      ctx.fillStyle='#a5b6b9';ctx.fillRect(0,y+fh*.62,w,1);
+      ctx.fillStyle='#435761';ctx.fillRect(0,y+fh-8,w,8);
+    }
+    // Broken reflections of the street trees cross several panes at once.
+    let seed=781;
+    const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+    for(const [trunk,crown] of [[190,220],[710,153]]){
+      ctx.strokeStyle='rgba(48,62,52,.24)';ctx.lineWidth=5;
+      ctx.beginPath();ctx.moveTo(trunk+8,h);ctx.quadraticCurveTo(trunk-8,h*.70,trunk,crown);ctx.stroke();
+      for(let k=0;k<13;k++){
+        const dx=(random()-.5)*205,dy=random()*130;
+        ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(trunk,h*.77);
+        ctx.quadraticCurveTo(trunk+dx*.30,crown+dy+56,trunk+dx,crown+dy);ctx.stroke();
+        for(let leaf=0;leaf<36;leaf++){
+          ctx.fillStyle=leaf%3?'rgba(48,80,66,.11)':'rgba(146,155,106,.12)';
+          ctx.beginPath();ctx.ellipse(trunk+dx+(random()-.5)*78,crown+dy+(random()-.5)*56,3+random()*11,2+random()*6,0,0,Math.PI*2);ctx.fill();
+        }
+      }
+    }
+  });
+  map.wrapS=T.RepeatWrapping;
+  return new T.MeshStandardMaterial({map,roughness:.34,metalness:.16});
+}
+
+function barberWings(T,S,verts,front,top,entryX) {
+  const pale='#c8c7ba',metal='#a4adb0',dark='#49545e',sill='#828d90';
+  const glass=barberGlass(T),base=-2.6,plinth=3.25;
+  const glassPositions=[],glassUVs=[],glassIndices=[];
+  // Trim the GIS ring where the separately modelled west elevation begins.
+  const ring=[];
+  for(let i=0;i<verts.length-1;i++){
+    const a=verts[i],b=verts[i+1];
+    if(a[1]<=front)ring.push(a);
+    if((a[1]<front && b[1]>front)||(b[1]<front && a[1]>front)){
+      const t=(front-a[1])/(b[1]-a[1]);
+      ring.push([a[0]+t*(b[0]-a[0]),front]);
+    }
+  }
+  const outline=new T.Shape(ring.map(([x,z])=>new T.Vector2(x,-z)));
+  const body=new T.ExtrudeGeometry(outline,{depth:top-base,bevelEnabled:false});
+  body.rotateX(-Math.PI/2);
+  S.add(body,pale,0,base,0);
+  const sign=paint(T,1024,80,(ctx,w,h)=>{
+    ctx.fillStyle='#36474c';ctx.fillRect(0,0,w,h);
+    ctx.font='500 40px Georgia';ctx.fillStyle='#ede4cd';ctx.textAlign='center';
+    ctx.fillText('IRVING K. BARBER LEARNING CENTRE',w/2,55);
+  });
+  for(let i=0;i<ring.length;i++){
+    const a=ring[i],b=ring[(i+1)%ring.length];
+    const dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
+    if(length<.15)continue;
+    const tx=dx/length,tz=dz/length,nx=-tz,nz=tx;
+    const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2,yaw=Math.atan2(nx,nz);
+    if(z>-18 && Math.abs(x-entryX)<40)continue;
+    if(nz>.85 && z>front-2)continue;
+    function beam(u,y,out,width,height,depth,color,tilt=0){
+      S.box(x+tx*u+nx*out,y,z+tz*u+nz*out,width,height,depth,color,tilt,yaw);
+    }
+    function window(u,bottom,head,width,out=.075){
+      const start=glassPositions.length/3;
+      for(const [across,v] of [[0,0],[1,0],[1,1],[0,1]]){
+        const along=u+(across-.5)*width;
+        glassPositions.push(x+tx*along+nx*out,bottom+v*(head-bottom),z+tz*along+nz*out);
+        glassUVs.push((along+length/2)/18+i*.17,v*Math.min(1,(head-bottom)/(top-plinth)));
+      }
+      glassIndices.push(start,start+1,start+2,start,start+2,start+3);
+    }
+    beam(0,top+.12,0,length+.08,.24,.46,metal);
+    beam(0,(base+plinth)/2,.015,length,plinth-base,.08,'#99998f');
+    // Short returns between projecting bays are metal-clad reveals.
+    if(length<3.5){
+      beam(0,(top+plinth)/2,.045,length,top-plinth,.13,sill);
+      continue;
+    }
+    const east=nz<-.85,north=nx<-.85,south=nx>.85;
+    const entry=east && Math.abs(entryX-x)<length/2 && z<-45;
+    const northEnd=north && x<-61;
+    const southLobby=south && z<-45 && length>8;
+    const cornerGlass=southLobby || (east && x>55);
+    const ribbon=(south && z>-44)||(east && x>25 && z>-61);
+    const darkEnd=northEnd || (x<-56 && !east && !south);
+    const head=top-.42;
+    const lower=entry?3.2:plinth+.38;
+    beam(0,plinth+.02,.09,length,.28,.43,sill);
+    if(darkEnd){
+      beam(0,(top+plinth)/2,.08,length,top-plinth,.20,dark);
+      for(let y=plinth+1.42;y<top;y+=1.42)beam(0,y,.20,length,.045,.05,'#303d48');
+      for(let u=-length/2+2.8;u<length/2;u+=2.8)beam(u,(top+plinth)/2,.20,.04,top-plinth,.05,'#394650');
+      if(length>10){
+        const width=length*.78;
+        beam(0,(head+lower)/2,.25,width+.48,head-lower+.38,.55,metal);
+        window(0,lower,head,width,.55);
+      }
+    }else if(ribbon){
+      // Pale precast piers separate the tall, deeply set south-wing lights.
+      const bays=Math.max(2,Math.round(length/2.8)),pitch=length/bays;
+      for(let y=plinth+1.05;y<top;y+=1.05)beam(0,y,.055,length,.035,.035,'#a5aaa2');
+      for(let j=0;j<bays;j++){
+        const u=-length/2+(j+.5)*pitch,width=pitch*.60;
+        beam(u,(lower+head)/2,.10,width+.22,head-lower,.23,sill);
+        window(u,lower+.1,head-.1,width,.235);
+      }
+      beam(0,head+.07,.22,length,.65,.52,pale);
+    }else{
+      const width=length-.38;
+      window(0,lower,head,width);
+      const bays=Math.max(1,Math.round(width/(entry?3.2:2.1)));
+      for(let j=0;j<=bays;j++)beam(width*(j/bays-.5),(lower+head)/2,.15,.10,head-lower,.24,metal);
+      for(let j=0;j<=4;j++)beam(0,lower+j*(head-lower)/4,.15,width,.12,.30,metal);
+      beam(0,lower-.06,.18,length,.22,.62,metal);
+    }
+    if(east && x<-10 && length>5 && length<8){
+      // Raised metal caps terminate the individual projecting East Mall bays.
+      beam(0,top+.25,-.72,length+.22,.5,1.85,metal);
+    }
+    if(entry){
+      const width=Math.min(length-.65,12),bottom=-.9,doorHeight=3.2;
+      window(0,bottom,bottom+doorHeight,width,.15);
+      for(let j=0;j<=8;j++){
+        const u=width*(j/8-.5);
+        beam(u,bottom+doorHeight/2,.19,.09,doorHeight,.18,'#ab9e7f');
+        if(j>0 && j<8)beam(u+.17,bottom+1.1,.32,.055,.6,.1,metal);
+      }
+      beam(0,bottom+doorHeight,.19,width,.14,.22,metal);
+      beam(0,2.98,.75,width+1.1,.34,1.65,dark);
+      S.surface(x+nx*1.59,2.99,z+nz*1.59,width+.85,.50,sign,yaw);
+    }else if(cornerGlass){
+      // The two-storey lobby turns the Agricultural Road corner. Full-height
+      // storefront glazing continues beneath its cantilevered upper windows.
+      window(0,-.65,plinth-.1,length-.22,.18);
+      const count=Math.max(2,Math.round(length/1.55));
+      for(let j=0;j<=count;j++)beam((j/count-.5)*(length-.22),1.28,.24,.085,3.9,.15,metal);
+      beam(0,2.25,.24,length,.10,.18,metal);
+      beam(0,plinth+.03,.35,length+.15,.36,.85,dark);
+      if(southLobby){
+        for(const u of [-1.8,0,1.8]){
+          beam(u,1.02,.29,.12,2.5,.18,metal);
+          beam(u+.16,1.05,.40,.055,.48,.08,pale);
+        }
+        beam(0,2.34,.29,3.7,.12,.18,metal);
+      }
+    }else if(northEnd && length>10){
+      // Granite base and the recessed service grille on Memorial Road.
+      const vent=length*.46;
+      beam(-length*.18,1.34,.10,vent,2.8,.2,dark);
+      for(let k=0;k<12;k++)beam(-length*.18,.10+k*.225,.24,vent-.2,.085,.13,sill);
+      for(const u of [length*.16,length*.35]){
+        beam(u,1.43,.10,1.05,1.48,.16,pale);
+        window(u,.8,2.06,.81,.20);
+      }
+    }else if(length>5){
+      const bays=Math.max(1,Math.round(length/(darkEnd?3.5:4)));
+      const pitch=length/bays;
+      for(let j=0;j<bays;j++){
+        const u=(j+.5)*pitch-length/2,width=pitch*(darkEnd?.42:.72);
+        beam(u,1.45,.09,width+.18,1.8,.15,pale);
+        window(u,.65,2.25,width,.18);
+      }
+    }
+  }
+  const panels=new T.BufferGeometry();
+  panels.setAttribute('position',new T.Float32BufferAttribute(glassPositions,3));
+  panels.setAttribute('uv',new T.Float32BufferAttribute(glassUVs,2));
+  panels.setIndex(glassIndices);panels.computeVertexNormals();
+  S.add(panels,glass,0,0,0).castShadow=false;
+}
+
 function barber(T,S,b,w,d,verts) {
   const {box,profile,surface}=S,h=b.height;
   const stone='#9e9b90', trim='#d1c7ae', slate='#54625f';
   const frontPoints=verts.filter(v=>v[1]>-3.5).map(v=>v[0]);
   const coreL=Math.min(...frontPoints), coreR=Math.max(...frontPoints);
-  const cw=coreR-coreL,cx=(coreR+coreL)/2,back=-d+.55;
+  const cw=coreR-coreL,cx=(coreR+coreL)/2;
   const wingFront=-12,wingTop=h*.78,coreTop=h*.86;
   const stoneMap=masonry(T),arched=traceriedWindow(T);
   const newGlass=glazing(T,6,12,true);
-  const rearTop=h*.83;
-  box(0,rearTop/2,back+d*.31,w-2,rearTop,d*.62,'#a8b4af');
-  surface(0,rearTop/2,back-.03,w-2,rearTop,glazing(T,6,54,true),Math.PI);
-  for (const [left,right] of [[-w/2+3,coreL],[coreR,w/2-2]]) {
-    const width=right-left, mid=(left+right)/2,depth=wingFront-back;
-    box(mid,wingTop/2,wingFront-depth/2,width,wingTop,depth,'#8e9d99');
+  barberWings(T,S,verts,wingFront,wingTop,cx);
+  const wingEnds=verts.filter(([,z])=>Math.abs(z-wingFront)<1.6).map(([x])=>x);
+  for (const [left,right] of [[Math.min(...wingEnds),coreL],[coreR,Math.max(...wingEnds)]]) {
+    const width=right-left, mid=(left+right)/2;
+    box(mid,wingTop/2,wingFront-1,width,wingTop,2,'#8e9d99');
     box(mid,2.3,wingFront+.04,width,4.6,.6,'#b0ac9b');
     const bays=Math.max(1,Math.round(width/18));
     for(let i=0;i<bays;i++){
@@ -230,8 +421,6 @@ function barber(T,S,b,w,d,verts) {
       surface(x,2.1,wingFront+.38,bay-2.0,3.5,glazing(T,2,8,true));
       box(x-bay/2+.21,wingTop/2,wingFront+.30,.45,wingTop,.72,'#c4c4b6');
     }
-    surface(mid<cx?left-.01:right+.01,(wingTop+3)/2,wingFront-depth/2,depth,wingTop-3,
-      glazing(T,5,18,true),mid<cx?-Math.PI/2:Math.PI/2);
   }
 
   // The original reading hall and its projecting west stone bays sit ahead of the glazed additions.
