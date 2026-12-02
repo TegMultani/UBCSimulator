@@ -43,7 +43,7 @@ async function init(){
   const camera=new T.PerspectiveCamera(49,1,.15,5200);
   const sky=new T.HemisphereLight(0xe7f3ff,0x708675,1.55);scene.add(sky);
   const sun=new T.DirectionalLight(0xffefd6,2.05);sun.position.set(-145,220,178);scene.add(sun);
-  sun.castShadow=true;Object.assign(sun.shadow.camera,{left:-165,right:165,top:155,bottom:-155,near:3,far:580});sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.075;sun.shadow.bias=-.00018;
+  sun.castShadow=true;Object.assign(sun.shadow.camera,{left:-165,right:350,top:155,bottom:-155,near:3,far:580});sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.075;sun.shadow.bias=-.00018;
   const terrain=addLandscape(T,scene,campus,elevation);
   addLandmarks(T,scene,campus,terrain.heightAt);
   const walker=makeWalker(T);scene.add(walker.root);
@@ -80,7 +80,19 @@ async function init(){
     overviewPos.set(-109,portrait?69:52,portrait?97:81);
     camera.position.copy(overviewPos);camera.lookAt(portrait?4:2,10,-12);
   }
-  start=()=>{if(!walking){controlsMode(true);cameraForWalk();camera.position.copy(cameraGoal);camera.lookAt(focus);}redraw();play.blur()};
+  start=(origin,lookToward)=>{
+    if(!walking){
+      controlsMode(true);
+      if(origin){
+        const [x,z]=origin;
+        pos.set(x,terrain.heightAt(x,z)+.02,z);
+        yaw=Math.atan2(lookToward[0]-x,z-lookToward[1]);
+        walker.root.rotation.y=-yaw;
+      }
+      cameraForWalk();camera.position.copy(cameraGoal);camera.lookAt(focus);
+    }
+    redraw();play.blur();
+  };
   reset=()=>{controlsMode(false);navigation?.clear();scenic();redraw()};
   redraw=()=>{
     const state=navigation?.state();

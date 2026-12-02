@@ -519,12 +519,178 @@ function dialogueCentre(T,S,_building,w,d){
   box(0,roof-.09,-d*.5,w+1.10,.17,d+.90,'#725c4b');
 }
 
+function plazaGlass(T, columns, rows, palette) {
+  return paint(T, 1024, 512, (ctx, width, height) => {
+    const paneWidth = width / columns, paneHeight = height / rows;
+    for (let row = 0; row < rows; row++) for (let col = 0; col < columns; col++) {
+      const x = col * paneWidth, y = row * paneHeight;
+      const reflection = Math.abs(Math.sin(col * 17 + row * 29.1));
+      const gradient = ctx.createLinearGradient(x, y, x + paneWidth * .6, y + paneHeight);
+      gradient.addColorStop(0, palette[reflection > .59 ? 1 : 0]);
+      gradient.addColorStop(.60, palette[0]);
+      gradient.addColorStop(1, palette[2]);
+      ctx.fillStyle = gradient;
+      ctx.fillRect(x, y, paneWidth, paneHeight);
+      ctx.fillStyle = 'rgba(18,29,29,.18)';
+      ctx.fillRect(x, y + paneHeight * .76, paneWidth, paneHeight * .24);
+      ctx.fillStyle = 'rgba(164,178,171,.53)';
+      ctx.fillRect(x, y, 2, paneHeight);
+      ctx.fillRect(x, y, paneWidth, 2.2);
+    }
+  });
+}
+
+function roofSlab(T, S, footprint, y, color) {
+  const outline = new T.Shape(footprint.map(([x, z]) => new T.Vector2(x, -z)));
+  S.add(new T.ShapeGeometry(outline), color, 0, y, 0).rotation.x = -Math.PI / 2;
+}
+
+function studentNest(T, S, building, _width, _depth, footprint) {
+  const { add, box, profile, surface } = S;
+  const podium = 17.8, soffit = 4.65;
+  const foundation = -6;
+  const wall = '#666e6a', roof = '#a9b2b1', concrete = '#9d9e94';
+  for (let i = 1; i < footprint.length; i++) {
+    const [ax, az] = footprint[i - 1];
+    const [bx, bz] = footprint[i];
+    const span = Math.hypot(bx - ax, bz - az);
+    if (span < .1) continue;
+    const underOverhang = Math.min(ax, bx) > 2.9 && Math.max(ax, bx) < 33 && Math.min(az, bz) > -.4;
+    const base = underOverhang ? soffit : foundation;
+    box((ax + bx) / 2, (podium + base) / 2, (az + bz) / 2,
+      span + .04, podium - base, .13, wall, 0, Math.atan2(az - bz, bx - ax));
+  }
+  roofSlab(T, S, footprint, podium, '#777f78');
+  // Keep the plant enclosure behind the folded roof, set back on the upper terrace.
+  const upperHeight = building.height - podium - 4.5;
+  box(5, podium + upperHeight / 2, -42, 70, upperHeight, 18, '#727a7a');
+  box(5, podium + upperHeight, -42, 70.3, .25, 18.3, roof);
+
+  for (const [left, right, front, bays] of [[-60.3, -35.2, .09, 4], [-35.7, 3.1, -6.33, 6]]) {
+    const width = right - left;
+    const center = (left + right) / 2;
+    const span = width / bays;
+    surface(center, 10.15, front, width, 15.2, plazaGlass(T, bays * 5, 4, ['#4b6568','#7d9090','#394c4d']));
+    surface(center, .32, front + .01, width, 4.4, plazaGlass(T, bays * 4, 1, ['#263635','#566764','#182725']));
+    const ridge = [[left, podium + .1]];
+    for (let i = 0; i < bays; i++) {
+      ridge.push([left + (i + .27) * span, podium + 2.65], [left + (i + 1) * span, podium + .1]);
+    }
+    profile([...ridge, [right, podium - .30], [left, podium - .30]], front - 12.5, 11.9, '#344443');
+    profile([...ridge.map(([x, y]) => [x, y + .24]), ...ridge.slice().reverse()], front - 13.8, 15.1, '#775749');
+    profile([...ridge.map(([x, y]) => [x, y + .32]), ...ridge.slice().reverse().map(([x, y]) => [x, y + .24])], front - 13.8, 15.18, roof);
+    for (let i = 0; i <= bays * 3; i++) {
+      const x = left + i * span / 3;
+      box(x, 10.25, front + .16, i % 3 === 0 ? .22 : .125, 15.45, .31, '#a9b2af');
+      if (i % 3 !== 1) box(x + .23, 8.4 + (i % 3) * .85, front + .24, .31, 9.7, .28, '#8b9996');
+    }
+  }
+
+  const southPanel = paint(T, 1024, 512, (ctx, width, height) => {
+    ctx.fillStyle = '#504548';
+    ctx.fillRect(0, 0, width, height);
+    for (let x = 0; x < width; x += 13) {
+      ctx.fillStyle = x % 2 ? '#55484a' : '#4c4143';
+      ctx.fillRect(x, 0, 1.5, height);
+    }
+    function window(x, y, w, h) {
+      const glass = ctx.createLinearGradient(x, y, x + w, y + h);
+      glass.addColorStop(0, '#6c8b8c');
+      glass.addColorStop(.48, '#536e74');
+      glass.addColorStop(1, '#344b4d');
+      ctx.fillStyle = '#a1aaa4';ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = glass;ctx.fillRect(x + 3, y + 3, w - 6, h - 6);
+      ctx.fillStyle = '#798987';ctx.fillRect(x + 3, y + h - 22, w - 6, 2);
+      if (w > 35) {
+        for (let column = 1; column < 3; column++) ctx.fillRect(x + column * w / 3, y, 2.2, h);
+      }
+    }
+    for (let i = 0; i < 18; i++) {
+      const x = 29 + i * 47;
+      if ([4, 8, 11, 14, 17].includes(i)) window(x, 71, 24, 315 + i % 2 * 23);
+      else {
+        window(x, 72 + i % 3 * 8, 21, 145);
+        if (i > 5) window(x, 272 + i % 2 * 16, 21, 119);
+      }
+    }
+    window(265, 268, 99, 119);
+    window(882, 71, 113, 148);
+    window(882, 263, 113, 130);
+  });
+  surface(17.78, (podium + soffit) / 2, .026, 29.28, podium - soffit, southPanel);
+  box(17.78, soffit, -2.05, 29.32, .26, 4.14, '#888d82');
+  surface(10.6, 2.08, -3.75, 15.1, 4.15, plazaGlass(T, 11, 2, ['#2c4140','#58706a','#202c28']));
+  box(17.75, 2.15, -3.88, 29.2, 4.35, .16, '#263632');
+  for (const [x, floor] of [[4.25, -1.24], [9.65, -.15], [16.52, 0], [31.42, 0]]) {
+    const column = add(new T.CylinderGeometry(.34, .38, soffit - floor, 16), concrete, x, (soffit + floor) / 2, -.95);
+    column.receiveShadow = true;
+  }
+  box(13.77, 1.24, -3.67, 3.74, 2.48, .12, '#405b58');
+  for (const x of [11.9, 13.77, 15.64]) box(x, 1.25, -3.59, .075, 2.5, .12, '#b6bdb5');
+  box(13.77, 2.5, -3.59, 3.74, .075, .12, '#a1aca5');
+  for (const x of [13.59, 13.95]) box(x, 1.14, -3.53, .052, .55, .041, '#adb7b1');
+
+  // Rounded glazed corner under the overhang, with a concrete fascia and sill vents.
+  const colors = ['#293d3b','#364b47','#3d5350','#344c4d','#304644'];
+  const curve = angle => [24.3 + Math.cos(angle) * 6.4, -3.72 + Math.sin(angle) * 3.26];
+  for (let i = 0; i < 22; i++) {
+    const [ax, az] = curve(i * Math.PI / 22), [bx, bz] = curve((i + 1) * Math.PI / 22);
+    const span = Math.hypot(bx - ax, bz - az), yaw = Math.atan2(az - bz, bx - ax);
+    const x = (ax + bx) / 2, z = (az + bz) / 2;
+    box(x, 1.91, z, span + .03, 3.84, .09, colors[i % colors.length], 0, yaw);
+    box(x, 4.12, z, span + .052, .70, .29, concrete, 0, yaw);
+    box(ax, 1.89, az, .047, 3.78, .068, '#768985');
+    if (i >= 5 && i <= 15) {
+      box(x, .84, z + .058, span + .025, .36, .12, '#8f9992', 0, yaw);
+      box(x, .84, z + .123, span * .72, .205, .055, '#343e3a', 0, yaw);
+      box(x, 2.58 + (i % 3) * .035, z + .056, span * .36, .028, .024, '#a88b62', 0, yaw);
+    }
+  }
+}
+
+function alumniCentre(T, S, building, _width, _depth, footprint) {
+  const { box, surface } = S;
+  const groundBand = 3.65, top = building.height;
+  const upper = plazaGlass(T, 14, 3, ['#4e5e68','#758890','#34464e']);
+  const lower = plazaGlass(T, 12, 1, ['#273936','#56685f','#1f2a27']);
+  roofSlab(T, S, footprint, top, '#9da5a2');
+  for (let i = 1; i < footprint.length; i++) {
+    const [ax, az] = footprint[i - 1], [bx, bz] = footprint[i];
+    const span = Math.hypot(bx - ax, bz - az);
+    if (span < .1) continue;
+    const yaw = Math.atan2(az - bz, bx - ax);
+    // The projected footprint is clockwise, so the wall's left normal faces out.
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    const x = (ax + bx) / 2, z = (az + bz) / 2;
+    const nestSide = Math.max(ax, bx) < -12.8;
+    const service = nestSide || (az < -31 && bz < -31);
+    box(x, (top + groundBand) / 2, z, span + .04, top - groundBand, .16, service ? '#c4cbc6' : '#586a6b', 0, yaw);
+    if (!service) {
+      surface(x + dx * .09, (top + groundBand) / 2, z + dz * .09, span, top - groundBand, upper, yaw);
+      for (let along = .24; along < span; along += .42) {
+        const px = ax + (bx - ax) * along / span, pz = az + (bz - az) * along / span;
+        box(px + dx * .12, (top + groundBand) / 2, pz + dz * .12, .026, top - groundBand, .072, '#98a6a7', 0, yaw);
+      }
+      box(x + dx * .12, 10.45, z + dz * .12, span, .115, .17, '#a0aca9', 0, yaw);
+    } else if (nestSide && span > 7) {
+      surface(x + dx * .089, 12.35, z + dz * .089, span * .88, 1.65, upper, yaw);
+    }
+    box(x, groundBand, z, span + .06, .22, .22, '#aeb6ac', 0, yaw);
+    const groundSetback = service ? .22 : 1.22;
+    box(x - dx * groundSetback, 1.18, z - dz * groundSetback, span, 5.1, .15, service ? '#b2b9b3' : '#33443d', 0, yaw);
+    if (!service) surface(x - dx * 1.13, 1.28, z - dz * 1.13, span, 4.47, lower, yaw);
+  }
+  const entryZ = -1.03;
+  for (const x of [.9, 2.5, 4.1]) box(x, 1.25, entryZ, .074, 2.65, .105, '#b3bdb5');
+  box(2.5, 2.59, entryZ, 3.22, .075, .105, '#b3bdb5');
+}
+
 export function addLandmarks(THREE, scene, campus, heightAt) {
   const references={
     // Main entrance apron, central west façade, and clock tower plinth.
-    KLIB:[-93.68,69.27],IBLC:[35.3,-.2],CLCK:[0,0]
+    KLIB:[-93.68,69.27],IBLC:[35.3,-.2],CLCK:[0,0],NEST:[262.09,121.19],ALUM:[249.8,154.3]
   };
-  for(const [code,dir,build] of [['KLIB',1,koerner],['IBLC',-1,barber],['CLCK',-1,ladner],['IRSC',-1,dialogueCentre]]) {
+  for(const [code,dir,build] of [['KLIB',1,koerner],['IBLC',-1,barber],['CLCK',-1,ladner],['IRSC',-1,dialogueCentre],['NEST',-1,studentNest],['ALUM',-1,alumniCentre]]) {
     const building=campus.buildings.find(entry=>entry.code===code);
     if(!building) continue;
     const {group,w,d,verts}=frame(THREE,scene,building,dir);

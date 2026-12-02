@@ -1,4 +1,4 @@
-"""Extract the Main Mall scene from a checkout of UBC's public geospatial data."""
+"""Extract the playable campus from a checkout of UBC's public geospatial data."""
 import argparse
 import json
 import math
@@ -8,7 +8,7 @@ from shapely import affinity
 from shapely.geometry import box, shape
 
 ORIGIN = [-123.25365647, 49.26735082]
-BOUNDS = [-215, -225, 215, 225]
+BOUNDS = [-215, -225, 370, 225]
 CLIP = box(*BOUNDS)
 ROOT = Path(__file__).resolve().parents[1]
 # Ellipsoidal metre-per-degree conversion, evaluated at the origin.
@@ -54,6 +54,9 @@ def extract(source):
         for feature in json.loads(file.read_text(encoding='utf-8-sig'))['features']:
             props = feature['properties']
             if feature['geometry'] is None:
+                continue
+            # MacInnes Field's underground parkade is recorded as a building.
+            if key == 'buildings' and props['BLDG_CODE'] == 'ULOT':
                 continue
             g = shape(feature['geometry'])
             if not GEO_BOUNDS.intersects(g):

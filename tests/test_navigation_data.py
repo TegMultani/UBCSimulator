@@ -30,7 +30,7 @@ class NavigationDataTests(unittest.TestCase):
 
     def test_missing_entrances_are_unavailable(self):
         destinations = build_destinations([], {'nodes': [], 'edges': []}, [])
-        self.assertEqual(len(destinations), 3)
+        self.assertEqual(len(destinations), 4)
         self.assertTrue(all(d['status'] == 'unavailable' for d in destinations))
 
     def test_approach_across_obstacle_is_unavailable(self):
@@ -54,8 +54,13 @@ class NavigationDataTests(unittest.TestCase):
         path = Path('dist/navigation.json')
         self.assertTrue(path.exists(), 'real navigation dataset has not been generated')
         data = json.loads(path.read_text())
+        campus = json.loads(Path('dist/campus.json').read_text())
+        self.assertNotIn('ULOT', {building['code'] for building in campus['buildings']})
         self.assertEqual(data['sourceRevision'], '885732d332a20a59143f655c83fb15e1367ebe4d')
-        self.assertEqual({d['buildingId'] for d in data['destinations']}, {'VBL10154','VBL10080','VBL10376'})
+        self.assertEqual({d['buildingId'] for d in data['destinations']}, {'VBL10154','VBL10080','VBL10376','VBL10407'})
+        nest = next(d for d in data['destinations'] if d['id'] == 'NEST')
+        self.assertEqual(nest['sourceEntranceId'], '{B59BA857-1F07-454F-8F76-636E402C5AA8}')
+        self.assertEqual(nest['entranceType'], 'Secondary')
         for d in data['destinations']:
             self.assertEqual(d['status'], 'available', d['name'])
             self.assertTrue(d['sourceEntranceId'])

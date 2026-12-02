@@ -17,7 +17,10 @@ EAST = 111412.84*math.cos(phi)-93.5*math.cos(3*phi)
 NORTH = 111132.92-559.82*math.cos(2*phi)+1.175*math.cos(4*phi)
 LANDMARKS = [('KLIB','VBL10154','Koerner Library'),
              ('IBLC','VBL10080','Irving K. Barber Learning Centre'),
-             ('CLCK','VBL10376','Ladner Clock Tower')]
+             ('CLCK','VBL10376','Ladner Clock Tower'),
+             ('NEST','VBL10407','AMS Student Nest')]
+# The Nest's mapped main entrance is inside its footprint. Use the plaza door.
+PLAZA_ENTRANCE = {'NEST': '{B59BA857-1F07-454F-8F76-636E402C5AA8}'}
 
 
 def project(p):
@@ -58,13 +61,17 @@ def build_destinations(entrances, graph, obstacles, building_obstacles=None):
     building_obstacles = building_obstacles or {}
     for code,uid,name in LANDMARKS:
         d = dict(id=code, buildingId=uid, name=name, status='unavailable')
+        plaza_entrance = PLAZA_ENTRANCE.get(code)
         candidates = [e for e in entrances if e['properties']['BLDG_UID']==uid
-                      and e['properties']['ENTRANCE_TYPE']=='Main'
-                      and e['properties']['STATUS']=='Current']
+                      and e['properties']['STATUS']=='Current'
+                      and (e['properties']['GLOBALID']==plaza_entrance if plaza_entrance
+                           else e['properties']['ENTRANCE_TYPE']=='Main')]
         if candidates:
             entrance = candidates[0]
+            entrance_type = entrance['properties']['ENTRANCE_TYPE']
             surveyed = project(entrance['geometry']['coordinates'])
             d.update(sourceEntranceId=entrance['properties']['GLOBALID'],
+                     entranceType=entrance_type,
                      surveyedPoint=[round(v,2) for v in surveyed])
             options = []
             for i,edge in enumerate(graph['edges']):
@@ -99,7 +106,7 @@ def build_destinations(entrances, graph, obstacles, building_obstacles=None):
                 offset,i,p = min(options)
                 d.update(status='available', approachPoint=p, approachEdge=i,
                          approachOffsetMetres=round(offset,2),
-                         approachMethod='Nearest point on an eligible mapped outdoor route to the mapped main entrance; exterior arrival only')
+                         approachMethod=f'Nearest point on an eligible mapped outdoor route to the mapped {entrance_type.lower()} entrance; exterior arrival only')
         result.append(d)
     return result
 

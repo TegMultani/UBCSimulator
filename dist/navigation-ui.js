@@ -2,6 +2,7 @@ import {createNavigator} from './navigation.js';
 import {makeSegmentAllowed} from './navigation-geometry.js';
 import {isOverlookApron} from './library-garden.js';
 const $=id=>document.getElementById(id);
+const markerLabels={KLIB:'K',IBLC:'I',CLCK:'C',NEST:'N'};
 
 export function setupNavigation(campus,getPosition,beginWalking,redraw,crossesOverlook){
   let data=null,navigator=null,announcement='',loading=false;
@@ -27,6 +28,14 @@ export function setupNavigation(campus,getPosition,beginWalking,redraw,crossesOv
     const id=navigator.getState().destinationId;
     $('mapDialog').close();beginWalking();navigator.select(id,getPosition());render();redraw();
   };
+  const nestWalk=$('nestWalk');
+  nestWalk.onclick=()=>{
+    const {approachPoint}=data.destinations.find(d=>d.id==='IBLC');
+    const route=navigator.select('NEST',approachPoint);
+    if(route.status!=='routing') {clear();return;}
+    beginWalking(approachPoint,route.points[1]);
+    render();redraw();
+  };
   async function load(){
     if(loading)return;loading=true;
     setText('mapStatus','Loading mapped destinations…');
@@ -41,18 +50,19 @@ export function setupNavigation(campus,getPosition,beginWalking,redraw,crossesOv
         attachmentRadius:p=>isOverlookApron(p)?17:12
       });
       $('destinationMarkers').replaceChildren();markers.length=0;
-      for(const [i,d] of data.destinations.entries()){
-        const letter=['K','I','C'][i];
+      for(const d of data.destinations){
+        const letter=markerLabels[d.id]??d.name[0];
         const button=document.createElement('button');button.type='button';button.dataset.destination=d.id;button.className='destination';
         const badge=document.createElement('span');badge.className='destinationBadge';badge.textContent=letter;badge.setAttribute('aria-hidden','true');
         const text=document.createElement('span'),name=document.createElement('strong'),detail=document.createElement('small');
-        name.textContent=d.name;detail.textContent=d.status!=='available'?'Verified approach unavailable':d.id==='CLCK'?'Clock tower · exterior':'Mapped main entrance · exterior approach';text.append(name,detail);button.append(badge,text);button.onclick=()=>choose(d.id);
+        name.textContent=d.name;detail.textContent=d.status!=='available'?'Verified approach unavailable':d.id==='CLCK'?'Clock tower · exterior':d.id==='NEST'?'Plaza entrance · exterior approach':'Mapped main entrance · exterior approach';text.append(name,detail);button.append(badge,text);button.onclick=()=>choose(d.id);
         $('destinationList').append(button);
         if(d.surveyedPoint){
           const marker=document.createElement('button');marker.type='button';marker.className='destinationMarker';marker.textContent=letter;marker.dataset.destination=d.id;marker.setAttribute('aria-label',`Route to ${d.name}`);marker.title=d.name;marker.onclick=()=>choose(d.id);
           $('destinationMarkers').append(marker);markers.push({element:marker,point:d.surveyedPoint});
         }
       }
+      nestWalk.hidden=!['IBLC','NEST'].every(id=>data.destinations.some(d=>d.id===id&&d.status==='available'));
       render();redraw();
     }catch(error){
       console.warn('Navigation data could not load',error);

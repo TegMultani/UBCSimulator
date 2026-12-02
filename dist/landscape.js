@@ -1,5 +1,6 @@
 import { groundGeometry } from './elevation.js';
 import { addLibraryGardenDetails, createWalkingTerrain } from './library-garden.js';
+import { addNestPlaza, isPlazaCherry, nestPlazaWorld } from './nest-plaza.js';
 
 // Survey coordinates are metres, with north toward -Z. All surfaces, buildings
 // and vegetation share this coordinate frame with the player and minimap.
@@ -198,10 +199,25 @@ export function addLandscape(T, scene, campus, elevation) {
     const color=road?'#929492':gravel?'#d4c6ad':pick(['#d4c6af','#dfd2bd','#d8cbb3']);
     for(const p of f.polygons)paintSurface(p,color,!road&&!gravel);
   }
+  // University Commons uses cool grey pavers within the mapped hardscape.
+  paint.save();
+  paint.beginPath();
+  for (const [i, [x, z]] of [[-59, 0], [66, 0], [67, 67], [-60, 67]].map(p => nestPlazaWorld(...p)).entries()) {
+    const px=(x-grade.x)*sx, pz=(z-grade.z)*sz;
+    if (i===0) paint.moveTo(px,pz); else paint.lineTo(px,pz);
+  }
+  paint.closePath();
+  paint.clip();
+  for (const f of campus.hard) {
+    const road=/road|parking|asphalt|vehic/i.test(f.type);
+    if (!road) for (const polygon of f.polygons) paintSurface(polygon,'#bebfb6',true);
+  }
+  paint.restore();
   const surfaceMap=new T.CanvasTexture(textureCanvas);
   surfaceMap.colorSpace=T.SRGBColorSpace;surfaceMap.anisotropy=8;
   const surface=new T.Mesh(groundGeometry(T,grade),new T.MeshStandardMaterial({map:surfaceMap,roughness:.93}));
   surface.receiveShadow=true;group.add(surface);
+  addNestPlaza(T, scene, heightAt);
   const basins=[];
   for(const f of campus.water) for(const p of f.polygons) {
     const fountain=f.name==='Frank E. Buck Fountain';
@@ -227,7 +243,7 @@ export function addLandscape(T, scene, campus, elevation) {
     }
   }
   const obstacles=[];
-  const landmarkCodes=new Set(['KLIB','IBLC','CLCK','IRSC']);
+  const landmarkCodes=new Set(['KLIB','IBLC','CLCK','IRSC','NEST','ALUM']);
   for(const building of campus.buildings) {
     // Rose Garden Parkade sits beneath the garden at the edge of the map.
     if(building.code==='PARR') continue;
@@ -313,7 +329,8 @@ export function addLandscape(T, scene, campus, elevation) {
   }
   for (const f of campus.trees) {
     const conifer=/cedar|pine|fir\b|spruce|sequoia|hemlock|conif|pseudotsuga|thuja|pinus|picea|tsuga|chamaecyparis/i.test(f.type+' '+f.name);
-    const height=Math.min(33,Math.max(2,+f.height||9+rng()*5));
+    const ornamental=!f.height&&isPlazaCherry(f.x,f.z,f.name);
+    const height=Math.min(33,Math.max(2,+f.height||(ornamental?4.7+rng()*1.8:9+rng()*5)));
     const radius=Math.min(9,Math.max(.9,(+f.crown || height*(conifer?.49:.64))*.5));
     tree(f.x,f.z,height,radius,conifer,Math.floor(rng()*15));
     trunks.push([f.x,f.z,Math.max(.30,height*.024)]);

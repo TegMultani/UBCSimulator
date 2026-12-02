@@ -1,4 +1,5 @@
 import { sampleElevation } from './elevation.js';
+import { hitsNestPlazaFeature, lowerUnderNestStairs, nestPlazaSurface, onNestSteps } from './nest-plaza.js';
 
 // L201 materials plan, drawn at 1:200 and measured on a 48 dpi rendering.
 // The tower centre is the campus origin. The Buck Fountain footprint checks the orientation.
@@ -186,18 +187,20 @@ export function createWalkingTerrain(elevation) {
   for(let row=0;row<grid.rows;row++){
     for(let col=0;col<grid.cols;col++){
       const i=row*grid.cols+col;
-      grid.heights[i]=garden.grade(grid.x+col,grid.z+row,grid.heights[i]);
+      const x=grid.x+col,z=grid.z+row;
+      grid.heights[i]=lowerUnderNestStairs(x,z,garden.grade(x,z,grid.heights[i]));
     }
   }
   const ground=(x,z)=>sampleElevation(grid,x,z);
-  const heightAt=(x,z)=>garden.surface(x,z,ground(x,z));
+  const heightAt=(x,z)=>nestPlazaSurface(x,z,garden.surface(x,z,ground(x,z)));
+  const isBarrier=(x,z)=>garden.isBarrier(x,z)||hitsNestPlazaFeature(x,z);
   function canStep(ax,az,bx,bz){
     const distance=Math.hypot(bx-ax,bz-az);
-    const onStairs=garden.onStair(ax,az)||garden.onStair(bx,bz);
+    const onStairs=garden.onStair(ax,az)||garden.onStair(bx,bz)||onNestSteps(ax,az)||onNestSteps(bx,bz);
     const tolerance=onStairs ? .27 : .055+distance*.95;
-    return !garden.isBarrier(bx,bz)&&Math.abs(heightAt(ax,az)-heightAt(bx,bz))<=tolerance;
+    return !isBarrier(bx,bz)&&Math.abs(heightAt(ax,az)-heightAt(bx,bz))<=tolerance;
   }
-  return {...garden,grid,ground,heightAt,canStep};
+  return {...garden,grid,ground,heightAt,canStep,isBarrier};
 }
 
 export function addLibraryGardenDetails(T, group, garden, instance, cube) {

@@ -1,4 +1,5 @@
 const paper = '#ece9d9';
+const landmarks={KLIB:'Koerner Library',IBLC:'Irving K. Barber',CLCK:'Clock Tower',NEST:'AMS Student Nest'};
 export function drawMap(canvas,campus,player,yaw,full,navigationState) {
   const rect=canvas.getBoundingClientRect();
   if(!rect.width || !rect.height) return;
@@ -23,11 +24,10 @@ export function drawMap(canvas,campus,player,yaw,full,navigationState) {
   layer(campus.soft,'#c3d1b5');layer(campus.hard,'#e6dfcd');layer(campus.water,'#a9cad0');
   for(const tree of campus.trees||[]){const [x,y]=screen([tree.x,tree.z]);ctx.beginPath();ctx.arc(x,y,Math.max(1,2.2*scale),0,2*Math.PI);ctx.fillStyle='#9fae91';ctx.fill()}
   layer(campus.buildings,'#c1bfac','#9b9d8d');
-  layer(campus.buildings.filter(b=>['KLIB','IBLC','CLCK'].includes(b.code)),'#a4afa0','#7e8c7b');
+  layer(campus.buildings.filter(b=>Object.hasOwn(landmarks,b.code)),'#a4afa0','#7e8c7b');
   if(full && !navigationState) {
-    const labels=[['KLIB','Koerner Library'],['IBLC','Irving K. Barber'],['CLCK','Clock Tower']];
     ctx.font='600 '+(Math.max(10,rect.width*.028)*dpr)+'px system-ui';ctx.textAlign='center';ctx.lineJoin='round';
-    for(const [code,name] of labels){const b=campus.buildings.find(v=>v.code===code);if(!b)continue;
+    for(const [code,name] of Object.entries(landmarks)){const b=campus.buildings.find(v=>v.code===code);if(!b)continue;
       const pts=b.polygons[0][0], xs=pts.map(p=>p[0]), zs=pts.map(p=>p[1]);
       const [x,y]=screen([(Math.min(...xs)+Math.max(...xs))/2,(Math.min(...zs)+Math.max(...zs))/2]);
       ctx.lineWidth=3*dpr;ctx.strokeStyle=paper;ctx.strokeText(name,x,y-7*dpr);ctx.fillStyle='#334e43';ctx.fillText(name,x,y-7*dpr)}
