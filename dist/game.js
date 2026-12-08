@@ -4,6 +4,7 @@ import { addLandmarks } from './landmarks.js';
 import { makeWalker } from './walker.js';
 import { drawMap } from './map.js';
 import { setupNavigation } from './navigation-ui.js';
+import { createTerrain } from './terrain.js';
 
 const $=id=>document.getElementById(id);
 const keyState=new Set();
@@ -31,6 +32,15 @@ document.querySelectorAll('[data-move]').forEach(b=>{
 async function init(){
   const response=await fetch('./campus.json');if(!response.ok)throw Error('Campus data could not be loaded');
   const campus=await response.json();
+  const groundResponse=await fetch('./terrain.json');
+  if(!groundResponse.ok)throw Error('Ground elevation data could not be loaded');
+  const {heightAt}=createTerrain(await groundResponse.json());
+  // Pinned UBC main entrance coordinates (also retained in navigation.json).
+  const entrances={KLIB:[-97.06,71.89],IBLC:[94.55,-31.04],CLCK:[1.19,-2.13],HENN:[97.34,82.44]};
+  const buildingBase=b=>{
+    const ring=b.polygons[0][0],p=entrances[b.code]||[ring.reduce((s,p)=>s+p[0],0)/ring.length,ring.reduce((s,p)=>s+p[1],0)/ring.length];
+    return heightAt(...p);
+  };
   const renderer=new T.WebGLRenderer({canvas:world,antialias:true,powerPreference:'high-performance'});
   renderer.setPixelRatio(Math.min(devicePixelRatio,1.65));
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
@@ -40,9 +50,9 @@ async function init(){
   const sky=new T.HemisphereLight(0xe7f3ff,0x708675,1.55);scene.add(sky);
   const sun=new T.DirectionalLight(0xffefd6,2.05);sun.position.set(-145,220,178);scene.add(sun);
   sun.castShadow=true;Object.assign(sun.shadow.camera,{left:-165,right:165,top:155,bottom:-155,near:3,far:580});sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.075;sun.shadow.bias=-.00018;
-  const terrain=addLandscape(T,scene,campus);addLandmarks(T,scene,campus);
+  const terrain=addLandscape(T,scene,campus,heightAt,buildingBase);addLandmarks(T,scene,campus,buildingBase);
   const walker=makeWalker(T);scene.add(walker.root);
-  const initial=new T.Vector3(-68,.07,42),pos=walker.root.position;
+  const initial=new T.Vector3(-68,heightAt(-68,42)+.07,42),pos=walker.root.position;
   let navigation;
   let walking=false,yaw=1.02,pitch=.19,phase=0,lastTime=0,lastMap=-1,drag=null;
   const cameraGoal=new T.Vector3(),focus=new T.Vector3(),overviewPos=new T.Vector3();
@@ -58,6 +68,7 @@ async function init(){
     let distance=5.5;
     for(let d=.4;d<=distance;d+=.35){if(isBlocked(pos.x-sx*d,pos.z-sz*d)){distance=Math.max(.32,d-.42);break}}
     cameraGoal.set(pos.x-sx*distance*Math.cos(pitch),pos.y+1.7+distance*Math.sin(pitch),pos.z-sz*distance*Math.cos(pitch));
+    cameraGoal.y=Math.max(cameraGoal.y,heightAt(cameraGoal.x,cameraGoal.z)+.45);
     focus.set(pos.x+sx*1.6,pos.y+2.16,pos.z+sz*1.6);
   }
   function scenic(){
@@ -91,6 +102,7 @@ async function init(){
         const target=Math.atan2(-dx,-dz),delta=Math.atan2(Math.sin(target-walker.root.rotation.y),Math.cos(target-walker.root.rotation.y));
         walker.root.rotation.y+=delta*Math.min(1,dt*14);phase+=dt*speed*2.9;
       }
+      pos.y=heightAt(pos.x,pos.z)+.07;
       walker.pose(phase,length?1:0);cameraForWalk();camera.position.lerp(cameraGoal,1-Math.exp(-dt*15));camera.lookAt(focus);
       if(ms-lastMap>220||lastMap===-1){navigation?.update();redraw();lastMap=ms;$('compass').textContent=['N','NE','E','SE','S','SW','W','NW'][(Math.round(yaw/(Math.PI/4))%8+8)%8]}
     }
@@ -98,4 +110,4 @@ async function init(){
   }
   requestAnimationFrame(frame);
 }
-init().catch(error=>{console.error(error);play.textContent='Reload campus';play.disabled=false;play.onclick=()=>location.reload();document.querySelector('.deck').textContent='The 3D scene could not start. Use a browser with WebGL enabled, then reload.'});
+init().catch(error=>{console.error(error);play.textContent='Reload campus';play.disabled=false;play.onclick=()=>location.reload();document.querySelector('.deck').textContent='The campus could not load. Check your connection and WebGL support, then reload.'});

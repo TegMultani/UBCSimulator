@@ -136,7 +136,8 @@ function makeStudio(T, group) {
 }
 
 function frame(T, scene, building, direction) {
-  const yaw=Math.atan2(direction*CAMPUS_EAST[0],direction*CAMPUS_EAST[1]);
+  const normal=Array.isArray(direction)?direction:CAMPUS_EAST.map(v=>direction*v);
+  const yaw=Math.atan2(normal[0],normal[1]);
   const c=Math.cos(yaw),s=Math.sin(yaw);
   const verts=building.polygons.flatMap(p=>p[0]).map(([x,z])=>[c*x-s*z,s*x+c*z]);
   const xs=verts.map(p=>p[0]),zs=verts.map(p=>p[1]);
@@ -311,11 +312,52 @@ function ladner(T,S,b,w,d) {
   box(0,.18,z,w+1.05,.36,d+1.05,'#aaa493');
 }
 
-export function addLandmarks(THREE, scene, campus) {
-  for(const [code,dir,build] of [['KLIB',1,koerner],['IBLC',-1,barber],['CLCK',-1,ladner]]) {
+function hennings(T,S,b,w,d,verts) {
+  const {box,surface}=S,h=b.height,stone='#99988f',trim='#d8d6c7';
+  const stoneTexture=masonry(T);stoneTexture.wrapS=stoneTexture.wrapT=T.RepeatWrapping;stoneTexture.repeat.set(.12,.12);
+  // Surveyed outline, including the recessed north entrance, not a bounding box.
+  const shape=new T.Shape(verts.map(([x,z])=>new T.Vector2(x,-z)));
+  for(const [bottom,height,color] of [[0,h*.67,stone],[h*.67,h*.33,trim]]) {
+    const mesh=S.add(new T.ExtrudeGeometry(shape,{depth:height,bevelEnabled:false}),color,0,bottom,0);
+    mesh.rotation.x=-Math.PI/2;
+    if(bottom===0){mesh.material.map=stoneTexture;mesh.material.color.set('#ffffff');}
+  }
+  const windows=glazing(T,3,2,true),mason=masonry(T);
+  // Stone piers and tall divided windows on the Agricultural Road elevation.
+  for(let x=-w/2+3;x<w/2-2;x+=4.5) {
+    if(Math.abs(x)<8)continue;
+    surface(x,h*.37,.035,2.1,h*.49,windows);
+    box(x,h*.12,.10,2.5,.24,.32,trim);
+    box(x,h*.62,.10,2.5,.28,.32,trim);
+    surface(x,h*.82,.04,2.1,2.5,glazing(T,1,2,true));
+  }
+  for(const side of [-1,1]) {
+    surface(side*6.4,h*.34,.34,2.1,h*.68,mason);
+    box(side*6.4,h*.34,.0,2.1,h*.68,.65,stone);
+    surface(side*3.15,h*.46,-2.12,2.2,h*.40,windows);
+  }
+  surface(0,2.25,-2.10,4.3,3.4,glazing(T,1,4,true));
+  box(0,h*.68,-.8,15.5,.55,2.7,trim);
+  box(0,h-.2,-d/2,w+.15,.4,d+.1,'#aaa99c');
+  for(let n=0;n<4;n++)box(0,.10+n*.14,-.25-n*.48,11,.20+n*.28,.5,'#b9b5a7');
+  const sign=paint(T,768,128,(ctx,width,height)=>{
+    ctx.fillStyle='#243e4c';ctx.fillRect(0,0,width,height);
+    ctx.fillStyle='#f4f2e7';ctx.textAlign='center';ctx.font='34px sans-serif';
+    ctx.fillText('HENNINGS BUILDING',width/2,51);ctx.font='23px sans-serif';
+    ctx.fillText('Physics & Astronomy',width/2,96);
+  });
+  surface(0,4.65,-2.08,5.2,.87,sign);
+  // Repeated windows on the two side elevations.
+  for(const side of [-1,1])for(let z=-5;z>-d+3;z-=4.5)for(let row=0;row<4;row++)
+    surface(side*(w/2+.03),2+row*3.8,z,2.2,2.5,windows,side*Math.PI/2);
+}
+
+export function addLandmarks(THREE, scene, campus, buildingBase) {
+  for(const [code,dir,build] of [['KLIB',1,koerner],['IBLC',-1,barber],['CLCK',-1,ladner],['HENN',[-.471,-.882],hennings]]) {
     const building=campus.buildings.find(entry=>entry.code===code);
     if(!building) continue;
     const {group,w,d,verts}=frame(THREE,scene,building,dir);
+    group.position.y=buildingBase(building);
     const studio=makeStudio(THREE,group);
     build(THREE,studio,building,w,d,verts);
     studio.finish();

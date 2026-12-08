@@ -30,7 +30,7 @@ class NavigationDataTests(unittest.TestCase):
 
     def test_missing_entrances_are_unavailable(self):
         destinations = build_destinations([], {'nodes': [], 'edges': []}, [])
-        self.assertEqual(len(destinations), 3)
+        self.assertEqual(len(destinations), 4)
         self.assertTrue(all(d['status'] == 'unavailable' for d in destinations))
 
     def test_approach_across_obstacle_is_unavailable(self):
@@ -55,11 +55,11 @@ class NavigationDataTests(unittest.TestCase):
         self.assertTrue(path.exists(), 'real navigation dataset has not been generated')
         data = json.loads(path.read_text())
         self.assertEqual(data['sourceRevision'], '885732d332a20a59143f655c83fb15e1367ebe4d')
-        self.assertEqual({d['buildingId'] for d in data['destinations']}, {'VBL10154','VBL10080','VBL10376'})
+        self.assertEqual({d['buildingId'] for d in data['destinations']}, {'VBL10154','VBL10080','VBL10376','VBL10359'})
         for d in data['destinations']:
             self.assertEqual(d['status'], 'available', d['name'])
             self.assertTrue(d['sourceEntranceId'])
-            self.assertLess(d['approachOffsetMetres'], 15)
+            self.assertLess(d['approachOffsetMetres'], 25 if d['id']=='HENN' else 15)
         for e in data['edges']:
             self.assertTrue(e['sourceRouteId'])
             self.assertGreater(e['length'], 0)

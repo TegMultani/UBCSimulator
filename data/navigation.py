@@ -17,7 +17,8 @@ EAST = 111412.84*math.cos(phi)-93.5*math.cos(3*phi)
 NORTH = 111132.92-559.82*math.cos(2*phi)+1.175*math.cos(4*phi)
 LANDMARKS = [('KLIB','VBL10154','Koerner Library'),
              ('IBLC','VBL10080','Irving K. Barber Learning Centre'),
-             ('CLCK','VBL10376','Ladner Clock Tower')]
+             ('CLCK','VBL10376','Ladner Clock Tower'),
+             ('HENN','VBL10359','Hennings Building')]
 
 
 def project(p):
@@ -57,6 +58,9 @@ def build_destinations(entrances, graph, obstacles, building_obstacles=None):
     interiors = [o.buffer(-.10) for o in obstacles]
     building_obstacles = building_obstacles or {}
     for code,uid,name in LANDMARKS:
+        # Hennings' forecourt has no eligible centreline in this pinned survey.
+        # Stop on Agricultural Road, 20.20 m from its door; do not invent a link.
+        max_offset = 25 if code == 'HENN' else 15
         d = dict(id=code, buildingId=uid, name=name, status='unavailable')
         candidates = [e for e in entrances if e['properties']['BLDG_UID']==uid
                       and e['properties']['ENTRANCE_TYPE']=='Main'
@@ -73,7 +77,7 @@ def build_destinations(entrances, graph, obstacles, building_obstacles=None):
                 p = segment.interpolate(segment.project(Point(surveyed)))
                 # Approach remains ON a mapped route, not a fabricated door connector.
                 offset = p.distance(Point(surveyed))
-                if offset > 15:
+                if offset > max_offset:
                     continue
                 sightline = LineString([p.coords[0],surveyed])
                 # A door may lie on its facade boundary. Permit only 5 cm of
@@ -93,7 +97,7 @@ def build_destinations(entrances, graph, obstacles, building_obstacles=None):
                     if not recessed:
                         clear=False
                         break
-                if offset <= 15 and clear and not any(p.intersects(o) for o in obstacles):
+                if offset <= max_offset and clear and not any(p.intersects(o) for o in obstacles):
                     options.append((offset,i,[round(p.x,2),round(p.y,2)]))
             if options:
                 offset,i,p = min(options)

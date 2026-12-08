@@ -99,7 +99,7 @@ function addSkyline(T, scene) {
   }
 }
 
-export function addLandscape(T, scene, campus) {
+export function addLandscape(T, scene, campus, heightAt, buildingBase) {
   const rng = randomSeries(514807);
   const pick = values => values[Math.floor(rng()*values.length)];
   const group = new T.Group(); group.name = 'Main Mall landscape'; scene.add(group);
@@ -107,8 +107,9 @@ export function addLandscape(T, scene, campus) {
   const cube = new T.BoxGeometry(1,1,1), trunk = new T.CylinderGeometry(.40,.55,1,7);
   const crown = new T.IcosahedronGeometry(1,1), coarseCrown = new T.IcosahedronGeometry(1,0), fir = new T.ConeGeometry(1,1,9);
   const dummy = new T.Object3D(), batches = new Map();
+  let objectBase=null;
   function instance(shape, x,y,z, sx,sy,sz, color, ry=0, rz=0, rx=0) {
-    dummy.position.set(x,y,z); dummy.scale.set(sx,sy,sz);
+    dummy.position.set(x,y+(objectBase??heightAt(x,z)),z); dummy.scale.set(sx,sy,sz);
     dummy.rotation.set(rx,ry,rz,'YXZ'); dummy.updateMatrix();
     if (!batches.has(shape)) batches.set(shape,[]);
     batches.get(shape).push([dummy.matrix.clone(),color]);
@@ -116,7 +117,7 @@ export function addLandscape(T, scene, campus) {
 
   const groundTexture=pavedTexture(T,'ground'), pavingTexture=pavedTexture(T,'paving');
   const surfaceGroups=new Map();
-  function face(key, color, polygon, y, grain) {
+  function face(key, color, polygon, y, grain, level=null) {
     const rings = polygon.map(r => {
       const points = r.map(([x,z])=>new T.Vector2(x,z));
       if (points.length && points[0].equals(points.at(-1))) points.pop();
@@ -126,16 +127,25 @@ export function addLandscape(T, scene, campus) {
     if (!surfaceGroups.has(key)) surfaceGroups.set(key,{v:[],uv:[],c:[],grain});
     const batch=surfaceGroups.get(key), points=rings.flat(), rgb=new T.Color(color);
     const tris=T.ShapeUtils.triangulateShape(rings[0],rings.slice(1));
-    for (const [a,b,c] of tris) {
-      for(const i of [a,c,b]) {
-        const {x,y:z}=points[i]; batch.v.push(x,y,z);
+    function triangle(a,b,c) {
+      const edges=[[a,b,c],[b,c,a],[c,a,b]].sort((u,v)=>v[0].distanceToSquared(v[1])-u[0].distanceToSquared(u[1]));
+      const [p,q,r]=edges[0];
+      if(level===null&&p.distanceToSquared(q)>(key==='base'?32:2.25)) {
+        const mid=p.clone().add(q).multiplyScalar(.5);
+        triangle(p,mid,r);triangle(mid,q,r);return;
+      }
+      for(const {x,y:z} of [a,c,b]) {
+        batch.v.push(x,y+(level??heightAt(x,z)),z);
         batch.c.push(rgb.r,rgb.g,rgb.b);
         // Align paving with the oblique campus street grid.
         batch.uv.push((x*.93+z*.37)/3,(z*.93-x*.37)/3);
       }
     }
+    for(const [a,b,c] of tris) triangle(points[a],points[b],points[c]);
   }
-  face('base','#a8b182',[[[-1200,-1200],[1200,-1200],[1200,1200],[-1200,1200]]],-.07,'ground');
+  // A regular ground mesh prevents long triangles from cutting through slopes.
+  for(let z=-450;z<450;z+=4)for(let x=-450;x<450;x+=4)
+    face('base','#a8b182',[[[x,z],[x+4,z],[x+4,z+4],[x,z+4]]],-.22,'ground');
   for (const f of campus.soft) {
     const name=(f.type+' '+(f.name||'')).toLowerCase();
     const garden=/plant|shrub|garden|bed/.test(name);
@@ -168,9 +178,10 @@ export function addLandscape(T, scene, campus) {
   const basins=[];
   for(const f of campus.water) for(const p of f.polygons) {
     const fountain=f.name==='Frank E. Buck Fountain';
-    face('water','#83aaa7',p,fountain?.32:.07,'none');
+    objectBase=heightAt(...p[0][0]);
+    face('water','#83aaa7',p,fountain?.32:.07,'none',objectBase);
     basins.push(p);
-    if(!fountain) continue;
+    if(!fountain) {objectBase=null;continue;}
     const ring=p[0];
     for(let i=1;i<ring.length;i++) {
       const [ax,az]=ring[i-1],[bx,bz]=ring[i];
@@ -188,9 +199,10 @@ export function addLandscape(T, scene, campus) {
         instance(coarseCrown,x+Math.cos(a)*.3,.35,z+Math.sin(a)*.3,.16,.024,.07,'#b6cbc1',-a);
       }
     }
+    objectBase=null;
   }
   const obstacles=[];
-  const landmarkCodes=new Set(['KLIB','IBLC','CLCK']);
+  const landmarkCodes=new Set(['KLIB','IBLC','CLCK','HENN']);
   for(const building of campus.buildings) {
     // Rose Garden Parkade sits beneath the garden at the edge of the map.
     if(building.code==='PARR') continue;
@@ -199,11 +211,22 @@ export function addLandscape(T, scene, campus) {
     const levels=Math.max(1, Math.min(12, +building.floors || Math.round(height/3.7)));
     const stone=pick(['#b1a38c','#c1b29e','#bcafa0','#ae9180','#ae9c85']);
     const glass=pick(['#768d93','#839696','#7c9291']);
+    objectBase=buildingBase(building);
     for(const polygon of building.polygons) {
       const ring=polygon[0], xs=ring.map(p=>p[0]), zs=ring.map(p=>p[1]);
       obstacles.push({polygon,minX:Math.min(...xs),maxX:Math.max(...xs),minZ:Math.min(...zs),maxZ:Math.max(...zs)});
+      // Upright buildings have level floors; a foundation closes terrain gaps.
+      for(const contour of polygon)for(let i=1;i<contour.length;i++) {
+        const a=contour[i-1],b=contour[i],length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+        const pieces=Math.max(1,Math.ceil(length/2));
+        for(let j=0;j<pieces;j++) {
+          const t=(j+.5)/pieces,x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t;
+          const bottom=heightAt(x,z)-objectBase-.4,top=.2;
+          if(bottom<top)instance(cube,x,(bottom+top)/2,z,length/pieces+.03,top-bottom,.35,'#aaa69a',Math.atan2(a[1]-b[1],b[0]-a[0]));
+        }
+      }
       if(landmark) continue;
-      face('roof','#899090',polygon,height,'ground');
+      face('roof','#899090',polygon,height,'ground',objectBase);
       for (const contour of polygon) for(let i=0;i<contour.length;i++){
         const [ax,az]=contour[i],[bx,bz]=contour[(i+1)%contour.length];
         const length=Math.hypot(bx-ax,bz-az);
@@ -226,6 +249,7 @@ export function addLandscape(T, scene, campus) {
         }
       }
     }
+    objectBase=null;
   }
   for(const b of surfaceGroups.values()) {
     const geo=new T.BufferGeometry();
@@ -242,6 +266,7 @@ export function addLandscape(T, scene, campus) {
   const broadleaf=['#709551','#819c56','#97aa63','#85a466','#76945d','#8eac72','#a4ad67'];
   const evergreens=['#496c56','#52765d','#3b6253','#618265','#49725d'];
   function tree(x,z,h,r,conifer,variation) {
+    objectBase=heightAt(x,z);
     const bark=conifer?'#756b5b':pick(['#877f6a','#8b7e67','#80745f']);
     const trunkWidth=Math.min(.82, Math.max(.13, h*.036));
     instance(trunk,x,h*.23,z,trunkWidth,h*.46,trunkWidth,bark);
@@ -268,6 +293,7 @@ export function addLandscape(T, scene, campus) {
       }
       instance(foliage,x,h*.79,z,r*.67,h*.22,r*.72,tint,rng()*5);
     }
+    objectBase=null;
   }
   for (const f of campus.trees) {
     const conifer=/cedar|pine|fir\b|spruce|sequoia|hemlock|conif|pseudotsuga|thuja|pinus|picea|tsuga|chamaecyparis/i.test(f.type+' '+f.name);
@@ -296,6 +322,7 @@ export function addLandscape(T, scene, campus) {
 
   // Street furniture follows the north/south walk, avoiding mapped buildings.
   function bench(x,z,angle) {
+    objectBase=heightAt(x,z);
     function piece(dx,y,dz,sx,sy,sz,col) {
       const c=Math.cos(angle),s=Math.sin(angle);
       instance(cube,x+dx*c+dz*s,y,z-dx*s+dz*c,sx,sy,sz,col,angle);
@@ -306,6 +333,7 @@ export function addLandscape(T, scene, campus) {
     }
     for(let i=0;i<4;i++) piece(0,.5,-.20+i*.13,1.95,.092,.105,'#a9855d');
     for(const y of [.75,.925]) piece(0,y,-.24,1.95,.12,.065,'#b28e62');
+    objectBase=null;
   }
   function lamp(x,z,angle) {
     instance(trunk,x,2.1,z,.13,4.2,.13,'#545e57');

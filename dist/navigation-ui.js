@@ -10,7 +10,8 @@ export function setupNavigation(campus,getPosition,beginWalking,redraw){
     if(!navigator)return;
     const state=navigator.getState(),dest=data.destinations.find(d=>d.id===state.destinationId);
     const distance=`About ${Math.max(5,Math.round(state.remainingMetres/5)*5)} m along mapped paths`;
-    const message=state.status==='routing'?distance:state.status==='arrived'?'You’ve arrived at the exterior approach.':state.status==='unavailable'?(dest?.status!=='available'?'A verified outdoor approach is not available for this destination. Choose another place.':'No connected route from here. Return to a paved path to try again.'):'Choose a destination to see its walking route.';
+    const arrival=dest?.id==='HENN'?'At the Agricultural Road approach, about 20 m from the entrance.':'You’ve arrived at the exterior approach.';
+    const message=state.status==='routing'?distance:state.status==='arrived'?arrival:state.status==='unavailable'?(dest?.status!=='available'?'A verified outdoor approach is not available for this destination. Choose another place.':'No connected route from here. Return to a paved path to try again.'):'Choose a destination to see its walking route.';
     setText('mapStatus',message);setText('walkStatus',dest?message:'Choose a destination on the campus map.');
     $('location').querySelector('h2').textContent=dest?.name||'Main Mall';
     $('clearRoute').hidden=$('clearMapRoute').hidden=!dest;
@@ -36,11 +37,11 @@ export function setupNavigation(campus,getPosition,beginWalking,redraw){
       data=await response.json();navigator=createNavigator(data,makeSegmentAllowed(campus,data));
       $('destinationMarkers').replaceChildren();markers.length=0;
       for(const [i,d] of data.destinations.entries()){
-        const letter=['K','I','C'][i];
+        const letter={KLIB:'K',IBLC:'I',CLCK:'C',HENN:'H'}[d.id]||d.name[0];
         const button=document.createElement('button');button.type='button';button.dataset.destination=d.id;button.className='destination';
         const badge=document.createElement('span');badge.className='destinationBadge';badge.textContent=letter;badge.setAttribute('aria-hidden','true');
         const text=document.createElement('span'),name=document.createElement('strong'),detail=document.createElement('small');
-        name.textContent=d.name;detail.textContent=d.status!=='available'?'Verified approach unavailable':d.id==='CLCK'?'Clock tower · exterior':'Mapped main entrance · exterior approach';text.append(name,detail);button.append(badge,text);button.onclick=()=>choose(d.id);
+        name.textContent=d.name;detail.textContent=d.status!=='available'?'Verified approach unavailable':d.id==='HENN'?'Agricultural Rd · 20 m from entrance':d.id==='CLCK'?'Clock tower · exterior':'Mapped main entrance · exterior approach';text.append(name,detail);button.append(badge,text);button.onclick=()=>choose(d.id);
         $('destinationList').append(button);
         if(d.surveyedPoint){
           const marker=document.createElement('button');marker.type='button';marker.className='destinationMarker';marker.textContent=letter;marker.dataset.destination=d.id;marker.setAttribute('aria-label',`Route to ${d.name}`);marker.title=d.name;marker.onclick=()=>choose(d.id);
